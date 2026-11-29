@@ -1,6 +1,7 @@
 import { formatDateTimeIST } from "@/lib/time/ist";
 
-import { EvidenceRole, Status } from "@prisma/client";
+import { EscalationLevel, EvidenceRole, Status } from "@prisma/client";
+import { formatPublicEscalationLine } from "@/lib/escalation/policy";
 
 /** Marks the planned-visit sentence in a dispatch note, so the citizen timeline can show it. */
 export const PLANNED_VISIT_PREFIX = "Planned visit: ";
@@ -73,6 +74,13 @@ interface BuildInputIssue {
       observed: string;
       createdAt: Date | string;
     }>;
+  }>;
+  escalations?: Array<{
+    id: string;
+    level: EscalationLevel | string;
+    triggeredAt: Date | string;
+    acknowledgedAt?: Date | string | null;
+    contact?: { title?: string | null } | null;
   }>;
 }
 
@@ -249,6 +257,18 @@ export function buildIssueTimelineAndDetails(
       subtitle: repairSubtitle,
       status: repairStepStatus,
     },
+    ...(issue.escalations ?? []).map((esc) => ({
+      title: formatPublicEscalationLine({
+        level: esc.level as EscalationLevel,
+        title: esc.contact?.title ?? null,
+        triggeredAt: esc.triggeredAt,
+      }),
+      timestamp: formatDateTimeIST(esc.triggeredAt),
+      subtitle: esc.acknowledgedAt
+        ? "Acknowledged by operations desk"
+        : "SLA escalation triggered",
+      status: "completed" as const,
+    })),
     verificationStep,
   ];
 

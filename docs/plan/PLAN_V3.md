@@ -70,7 +70,7 @@ At a gate: run the full check (`npm run lint && npm run typecheck && npm test &&
 | 4 | Citizen notified on every status change | G04 | unit `notification-events.test.ts` [DONE] |
 | 5 | Reporter asked to verify a claimed fix | G04 | unit [DONE] |
 | 6 | Web push and email delivery; WhatsApp behind a flag | G05 | contract tests with fixtures [DONE] |
-| 7 | SLA breach escalates L1 → L2 → L3, logged publicly | G06 | unit `escalation.test.ts` |
+| 7 | SLA breach escalates L1 → L2 → L3, logged publicly | G06 | unit `escalation.test.ts` [DONE] |
 | 8 | Public scorecard by agency and contractor | G07 | unit + page test [DONE] |
 | 9 | Warranty re-open attributed to contractor | G07 | unit [DONE] |
 | 10 | RTI-ready evidence export, no personal data | G08 | unit `export-redaction.test.ts` |

@@ -10,13 +10,17 @@ export type NotificationEventKind =
   | "REOPENED_IN_WARRANTY"
   | "SLA_BREACHED"
   | "CREW_BLOCKED"
-  | "CREW_ASSIGNED";
+  | "CREW_ASSIGNED"
+  | "ESCALATION_L1"
+  | "ESCALATION_L2"
+  | "ESCALATION_L3";
 
 export interface NotificationTemplateParams {
   issueId: string;
   category?: string | null;
   plannedVisit?: string | null;
   reason?: string | null;
+  escalationTitle?: string | null;
   language?: string;
 }
 
@@ -118,5 +122,22 @@ export function renderNotificationTemplate(
           : `You have been assigned a ${cat} job.`,
         link: `/crew`,
       };
+    case "ESCALATION_L1":
+    case "ESCALATION_L2":
+    case "ESCALATION_L3": {
+      const level = kind.replace("ESCALATION_", "");
+      const roleTitle =
+        params.escalationTitle?.trim() ||
+        (level === "L1"
+          ? "Ward engineer"
+          : level === "L2"
+            ? "Zonal officer"
+            : "Corporator");
+      return {
+        title: `Escalated to ${roleTitle} (${level})`,
+        body: `Action required: ${cat} issue (${params.issueId}) has been escalated to ${roleTitle} (${level}).`,
+        link: `/desk/dashboard`,
+      };
+    }
   }
 }

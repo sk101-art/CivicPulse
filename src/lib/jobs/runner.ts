@@ -15,6 +15,7 @@ import { runAiAssessJob } from "@/lib/ai/analyst";
 import { runRepairWindowsJob } from "@/lib/jobs/repairWindows";
 import { runGeocodeBackfillJob } from "@/lib/jobs/geocodeBackfill";
 import { runNotificationsJob } from "@/lib/jobs/notifications";
+import { runEscalationsJob } from "@/lib/escalation/service";
 import { sanitizeErrorMessage } from "@/lib/api/errors";
 import { ACTIVE_CONFIRMED_STATUSES } from "@/lib/issues/visibility";
 
@@ -43,6 +44,7 @@ export const JOB_NAMES = [
   "repair-windows",
   "geocode-backfill",
   "notifications",
+  "escalations",
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 
@@ -322,6 +324,17 @@ export async function runJob(
           failed: notifResult.failed,
           remaining: notifResult.remaining,
           partial: notifResult.partial,
+        };
+        break;
+      }
+      case "escalations": {
+        const escResult = await runEscalationsJob(startedAt);
+        result = {
+          processed: escResult.processed,
+          skipped: escResult.skipped,
+          failed: escResult.failed,
+          remaining: escResult.remaining,
+          partial: escResult.partial,
         };
         break;
       }

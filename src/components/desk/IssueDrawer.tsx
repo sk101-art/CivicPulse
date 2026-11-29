@@ -152,6 +152,14 @@ export interface DeskIssueItem {
     note?: string | null;
     createdAt: string | Date;
   }>;
+  escalations?: Array<{
+    id: string;
+    level: string;
+    triggeredAt: string | Date;
+    acknowledgedAt?: string | Date | null;
+    note?: string | null;
+    contact?: { title: string; name: string } | null;
+  }>;
 }
 
 interface AgencyOption {
@@ -281,6 +289,8 @@ export function IssueDrawer({
   const [warrantyUntil, setWarrantyUntil] = useState(
     issue?.warrantyUntil ? new Date(issue.warrantyUntil).toISOString().slice(0, 10) : ''
   );
+  const [escAckNote, setEscAckNote] = useState('');
+  const [escAckBusy, setEscAckBusy] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   useEffect(() => {
     if (!issue) return;
@@ -1409,6 +1419,71 @@ export function IssueDrawer({
                       {issue.warrantyUntil ? formatDateIST(issue.warrantyUntil) : '—'}
                     </span>
                   </div>
+                  {issue.escalations && issue.escalations.length > 0 && (
+                    <div className="p-3 bg-[#FAF9F5] border border-[#DDDCD3] rounded-xl space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#65736B]">
+                        Escalation Chain
+                      </div>
+                      {issue.escalations.map((esc) => (
+                        <div key={esc.id} className="space-y-1.5 border-t border-[#E5E9E3] pt-2 first:border-t-0 first:pt-0">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-[#293732]">
+                              {esc.level} · {esc.contact?.title || 'Escalation contact'}
+                              {esc.contact?.name ? ` (${esc.contact.name})` : ''}
+                            </span>
+                            <span className="text-[11px] text-[#65736B]">
+                              {formatDateIST(esc.triggeredAt)}
+                            </span>
+                          </div>
+                          {esc.acknowledgedAt ? (
+                            <p className="text-[11px] text-[#537C60]">
+                              Acknowledged ({formatDateIST(esc.acknowledgedAt)}): {esc.note}
+                            </p>
+                          ) : (
+                            <div className="flex gap-1.5">
+                              <input
+                                type="text"
+                                value={escAckNote}
+                                onChange={(e) => setEscAckNote(e.target.value)}
+                                placeholder="Acknowledge note (pauses 72h)..."
+                                className="flex-1 rounded-lg border border-[#DDDCD3] bg-white px-2 py-1 text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                disabled={escAckBusy === esc.id || !escAckNote.trim()}
+                                onClick={async () => {
+                                  setEscAckBusy(esc.id);
+                                  setActionError(null);
+                                  try {
+                                    const res = await fetch(`/api/escalations/${esc.id}/acknowledge`, {
+                                      method: 'POST',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ note: escAckNote.trim() }),
+                                    });
+                                    if (!res.ok) {
+                                      const errData = await res.json().catch(() => ({}));
+                                      setActionError(errData?.error?.message || 'Failed to acknowledge escalation');
+                                    } else {
+                                      setEscAckNote('');
+                                      setActionSuccess(`Escalation ${esc.level} acknowledged (72h pause).`);
+                                      onActionComplete();
+                                    }
+                                  } catch {
+                                    setActionError('Network error acknowledging escalation.');
+                                  } finally {
+                                    setEscAckBusy(null);
+                                  }
+                                }}
+                                className="rounded-lg bg-[#355858] px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+                              >
+                                {escAckBusy === esc.id ? 'Saving...' : 'Acknowledge'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

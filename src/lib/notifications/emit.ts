@@ -17,6 +17,7 @@ export interface IssueNotificationEvent {
   plannedVisit?: string | null;
   reason?: string | null;
   personnelId?: string | null;
+  escalationTitle?: string | null;
   now?: Date;
 }
 
@@ -36,6 +37,9 @@ const DESK_KINDS = new Set<NotificationEventKind>([
   "SLA_BREACHED",
   "CREW_BLOCKED",
   "DISPUTED",
+  "ESCALATION_L1",
+  "ESCALATION_L2",
+  "ESCALATION_L3",
 ]);
 
 const DEDUPE_WINDOW_MS = 10 * 60 * 1000;
@@ -141,6 +145,7 @@ export async function emitIssueEvent(
       category,
       plannedVisit: event.plannedVisit,
       reason: event.reason,
+      escalationTitle: event.escalationTitle,
       language: pref?.language ?? "en",
     });
 

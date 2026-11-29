@@ -125,6 +125,26 @@ export async function GET(req: Request) {
             createdAt: true,
           },
         },
+        escalations: {
+          orderBy: { triggeredAt: "desc" },
+          select: {
+            id: true,
+            level: true,
+            triggeredAt: true,
+            notifiedAt: true,
+            acknowledgedAt: true,
+            acknowledgedBy: true,
+            note: true,
+            contact: {
+              select: {
+                id: true,
+                level: true,
+                title: true,
+                name: true,
+              },
+            },
+          },
+        },
       },
       orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
     });

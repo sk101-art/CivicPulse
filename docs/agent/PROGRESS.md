@@ -5,6 +5,7 @@ Current task: G06 · Escalation chain (G05 DONE)
 
 ## Blocked (needs Sujay)
 - User deployment of Vercel production instance and setting environment variables (STOP before T71 per instructions).
+- `[USER INPUT]` G06: Provide real L1/L2/L3 escalation contacts (Ward engineer, Zonal officer, Corporator — name, email, optional WhatsApp) for the pilot ward via `/desk/escalations`. Demo contacts (`isSeed: true`) are seeded in `prisma/seed.ts`.
 
 ## Done
 
@@ -2930,3 +2931,21 @@ Current task: G06 · Escalation chain (G05 DONE)
   ```
 - Section 4 row ticked: #6.
 - Notes for the next task: Proceed to G06 (`Escalation chain`). Note G06 has `[USER INPUT]` for real pilot ward escalation contacts (seed placeholder contacts with `isSeed: true` and provide desk management UI).
+
+### G06 · Escalation chain · 2026-11-29
+- Changed: `config/escalation.ts`, `prisma/schema.prisma`, `prisma/migrations/20261129170000_g06_escalation_chain/migration.sql`, `src/lib/escalation/policy.ts`, `src/lib/escalation/service.ts`, `src/lib/notifications/templates.ts`, `src/lib/notifications/emit.ts`, `src/lib/jobs/runner.ts`, `src/lib/issues/timeline.ts`, `src/app/(public)/issue/[id]/page.tsx`, `src/app/citizen/report/[id]/page.tsx`, `src/app/api/desk/queue/route.ts`, `src/app/api/escalations/[id]/acknowledge/route.ts`, `src/app/api/escalations/contacts/route.ts`, `src/components/desk/EscalationsManager.tsx`, `src/app/desk/escalations/page.tsx`, `src/app/desk/layout.tsx`, `src/components/desk/IssueDrawer.tsx`, `prisma/seed.ts`, `tests/unit/escalation.test.ts`, `tests/unit/jobs-route.test.ts`
+- Migration SQL (`prisma/migrations/20261129170000_g06_escalation_chain/migration.sql`): creates `enum EscalationLevel` (`L1`, `L2`, `L3`), `EscalationContact`, `Escalation`, indexes/FKs, and schedules `civicpulse_escalations` (`0 * * * *`) in `pg_cron` when available.
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129170000_g06_escalation_chain` -> All migrations have been successfully applied.
+
+  $ npx vitest run tests/unit/escalation.test.ts tests/unit/jobs-route.test.ts
+  Test Files  2 passed (2) | Tests  11 passed (11)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 30/30 static pages, exit 0
+  ```
+- Section 4 row ticked: #7.
+- Notes for the next task: Proceed to **G08 · RTI / evidence export** (depends on G07). Export issue/ward evidence bundle (hashes, timestamps, timeline, warranty/escalation titles, sanitized of citizen PII).

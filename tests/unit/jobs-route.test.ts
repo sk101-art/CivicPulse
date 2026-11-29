@@ -39,6 +39,7 @@ describe("Scheduled job endpoint (/api/jobs/[name])", () => {
       "repair-windows",
       "geocode-backfill",
       "notifications",
+      "escalations",
     ]);
   });
 

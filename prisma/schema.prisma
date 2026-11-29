@@ -189,6 +189,7 @@ model Ward {
   geometrySource    String?
   importedAt        DateTime?
   geom              Unsupported("geography(MultiPolygon,4326)")?
+  escalationContacts EscalationContact[]
 
   @@index([corporationId])
   @@index([wardNumber])
@@ -269,6 +270,7 @@ model Issue {
   trafficSamples       TrafficSample[]
   trafficProfiles      PlaceTrafficProfile[]
   auditTasks           AuditTask[]
+  escalations          Escalation[]
   segment              RoadSegment?                        @relation(fields: [segmentId], references: [id])
   agency               Agency?                             @relation(fields: [agencyId], references: [id])
 }
@@ -671,4 +673,47 @@ model NotificationPreference {
   quietHours             Boolean   @default(true)
   updatedAt              DateTime  @updatedAt
   user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum EscalationLevel {
+  L1
+  L2
+  L3
+}
+
+model EscalationContact {
+  id          String          @id @default(cuid())
+  wardId      String?
+  zone        String?
+  level       EscalationLevel
+  title       String
+  name        String
+  email       String?
+  whatsapp    String?
+  active      Boolean         @default(true)
+  isSeed      Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  ward        Ward?           @relation(fields: [wardId], references: [id], onDelete: SetNull)
+  escalations Escalation[]
+
+  @@index([wardId, level, active])
+  @@index([zone, level, active])
+}
+
+model Escalation {
+  id             String            @id @default(cuid())
+  issueId        String
+  level          EscalationLevel
+  contactId      String
+  triggeredAt    DateTime          @default(now())
+  notifiedAt     DateTime?
+  acknowledgedAt DateTime?
+  acknowledgedBy String?
+  note           String?
+  issue          Issue             @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  contact        EscalationContact @relation(fields: [contactId], references: [id], onDelete: Restrict)
+
+  @@index([issueId, level])
+  @@index([issueId, triggeredAt])
 }
