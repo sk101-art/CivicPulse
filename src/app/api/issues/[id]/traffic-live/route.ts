@@ -3,7 +3,7 @@ import { withAuth } from "@/lib/api/auth";
 import { apiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/db/prisma";
 import { getFlowSegment } from "@/lib/external/tomtom";
-import { buildPlaceProfile } from "@/lib/traffic/profile";
+import { buildPlaceProfile, delayRatioToSlowerPct } from "@/lib/traffic/profile";
 import { DayType } from "@prisma/client";
 import { getHourIST, isWeekendIST, getDayTypeIST, nowIST } from "@/lib/time/ist";
 
@@ -47,22 +47,26 @@ export async function GET(
       return apiError(404, "NOT_FOUND", `Issue '${id}' not found`);
     }
 
-    // 1. Live Flow
+    // 1. Live Flow. Every value comes from TomTom; nothing is substituted when it is unavailable.
     const flow = await getFlowSegment(issue.lat, issue.lng).catch(() => null);
-    const currentSpeed = flow?.currentSpeed ?? 25;
-    const freeFlowSpeed = flow?.freeFlowSpeed ?? 42;
+    const currentSpeed = flow ? flow.currentSpeed : null;
+    const freeFlowSpeed = flow ? flow.freeFlowSpeed : null;
     const slowerPct =
-      freeFlowSpeed > 0 && currentSpeed < freeFlowSpeed
-        ? Math.round(((freeFlowSpeed - currentSpeed) / freeFlowSpeed) * 100)
-        : 0;
+      currentSpeed !== null && freeFlowSpeed !== null && freeFlowSpeed > 0
+        ? currentSpeed < freeFlowSpeed
+          ? Math.round(((freeFlowSpeed - currentSpeed) / freeFlowSpeed) * 100)
+          : 0
+        : null;
 
-    const roadClass = flow?.frc || issue.segment?.roadClass || "FRC2";
-    const confidence = flow?.confidence ?? 0.9;
+    const roadClass = flow?.frc || issue.segment?.roadClass || null;
+    const confidence = flow ? flow.confidence : null;
 
-    const summary =
-      slowerPct > 0
-        ? `Live: ${currentSpeed} km/h vs ${freeFlowSpeed} free-flow (${slowerPct}% slower) · updated just now`
-        : `Live: ${currentSpeed} km/h (free-flow) · updated just now`;
+    // TomTom flow responses are cached for up to 15 minutes (src/lib/external/tomtom.ts).
+    const summary = !flow
+      ? "TomTom live flow unavailable for this location right now"
+      : slowerPct && slowerPct > 0
+        ? `Live: ${currentSpeed} km/h vs ${freeFlowSpeed} free-flow (${slowerPct}% slower) · TomTom, may be cached up to 15 min`
+        : `Live: ${currentSpeed} km/h (free-flow) · TomTom, may be cached up to 15 min`;
 
     // 2. 24-hour profile for matched day type (best repair window day type or requested day type) in IST
     const now = nowIST();
@@ -93,7 +97,8 @@ export async function GET(
       .map((p) => ({
         hour: p.hour,
         delayRatio: p.delayRatio,
-        congestionPct: Math.min(100, Math.round(p.delayRatio * 100)),
+        // Same measure as live flow and stored samples: % slower than free flow.
+        congestionPct: delayRatioToSlowerPct(p.delayRatio),
         isCurrentHour: p.hour === currentHour && targetDayType === todayDayType,
         source: p.source,
         isEstimated: p.source === "ESTIMATED",
@@ -109,7 +114,8 @@ export async function GET(
           roadClass,
           confidence,
           summary,
-          updatedAt: now.toISOString(),
+          available: Boolean(flow),
+          requestedAt: now.toISOString(),
         },
         profile24h: targetProfile,
         currentHour,
@@ -131,14 +137,15 @@ export async function GET(
     return NextResponse.json(
       {
         live: {
-          currentSpeed: 25,
-          freeFlowSpeed: 40,
-          congestionPct: 0,
-          slowerPct: 0,
-          roadClass: "FRC2",
-          confidence: 0,
-          summary: "Live traffic estimate temporarily unavailable",
-          updatedAt: now.toISOString(),
+          currentSpeed: null,
+          freeFlowSpeed: null,
+          congestionPct: null,
+          slowerPct: null,
+          roadClass: null,
+          confidence: null,
+          summary: "Live traffic temporarily unavailable",
+          available: false,
+          requestedAt: now.toISOString(),
           unavailable: true,
         },
         profile24h: [],

@@ -8,6 +8,7 @@ import {
   calculateDistanceM,
   formatTomTomDepartAt,
   interpolateMissingHours,
+  PROFILE_LOGIC_VERSION,
 } from "@/lib/traffic/profile";
 import {
   tryIncrementDailyQuota,
@@ -207,6 +208,7 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
             delayRatio: hour === 9 ? 0.55 : 0.2,
             source: ProfileSource.TOMTOM_HISTORIC,
             fetchedAt,
+            logicVersion: PROFILE_LOGIC_VERSION,
           }))
         ),
       });
@@ -290,6 +292,27 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
 
       expect(nearbyResult.fromCache).toBe(true);
       expect(nearbyResult.sharedFrom).toBe(testIssueId);
+    });
+
+    it("does not reuse a profile built by the old (version 1) logic", async () => {
+      await seedCompleteHistoricProfile(testIssueId);
+      await prisma.placeTrafficProfile.updateMany({ where: { issueId: testIssueId }, data: { logicVersion: 1 } });
+      // No shareable neighbour either, so the profile must be rebuilt.
+      await prisma.placeTrafficProfile.deleteMany({
+        where: { segmentId: testIssue.segmentId, NOT: { issueId: testIssueId } },
+      });
+
+      const rebuilt = await buildPlaceProfile({
+        id: testIssueId,
+        lat: testIssue.lat,
+        lng: testIssue.lng,
+        segmentId: testIssue.segmentId,
+        roadClass: "primary",
+      });
+      expect(rebuilt.fromCache).toBe(false);
+      const stored = await prisma.placeTrafficProfile.findMany({ where: { issueId: testIssueId }, select: { logicVersion: true } });
+      expect(stored.length).toBe(48);
+      expect(stored.every((r) => r.logicVersion === PROFILE_LOGIC_VERSION)).toBe(true);
     });
 
     it("blends live TrafficSample rows into the delay ratio", async () => {
@@ -405,6 +428,13 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
         update: {},
       });
 
+      vi.spyOn(tomtomModule, "getFlowSegment").mockResolvedValue({
+        currentSpeed: 18,
+        freeFlowSpeed: 36,
+        confidence: 0.82,
+        frc: "FRC3",
+      });
+
       const res = await getTrafficLive(
         new Request(`http://localhost:3000/api/issues/${issueId}/traffic-live`),
         { params: Promise.resolve({ id: issueId }) }
@@ -413,9 +443,13 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
 
       const json = await res.json();
       expect(json.live).toBeDefined();
-      expect(typeof json.live.currentSpeed).toBe("number");
-      expect(typeof json.live.freeFlowSpeed).toBe("number");
+      expect(json.live.available).toBe(true);
+      expect(json.live.currentSpeed).toBe(18);
+      expect(json.live.freeFlowSpeed).toBe(36);
+      expect(json.live.slowerPct).toBe(50);
+      expect(json.live.confidence).toBe(0.82);
       expect(json.live.summary).toContain("Live:");
+      expect(json.live.summary).not.toMatch(/updated just now/);
       expect(json.profile24h).toBeDefined();
       expect(json.profile24h.length).toBe(24);
 
@@ -423,6 +457,33 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
         (p: { isCurrentHour: boolean }) => p.isCurrentHour
       );
       expect(currentHourSlot).toBeDefined();
+    });
+
+    it("reports live flow as unavailable instead of inventing speeds when TomTom has no answer", async () => {
+      vi.spyOn(authModule, "withAuth").mockResolvedValue({
+        user: { id: "test-user", email: "citizen@example.com", role: "CITIZEN" },
+        error: null,
+      });
+      const issueId = "test-issue-traffic-live-200";
+      await prisma.issue.upsert({
+        where: { id: issueId },
+        create: { id: issueId, category: "POTHOLES", lat: 12.9575, lng: 77.7011, slaDueAt: new Date(), isSeed: true },
+        update: {},
+      });
+      vi.spyOn(tomtomModule, "getFlowSegment").mockResolvedValue(null);
+
+      const res = await getTrafficLive(
+        new Request(`http://localhost:3000/api/issues/${issueId}/traffic-live`),
+        { params: Promise.resolve({ id: issueId }) }
+      );
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.live.available).toBe(false);
+      expect(json.live.currentSpeed).toBeNull();
+      expect(json.live.freeFlowSpeed).toBeNull();
+      expect(json.live.slowerPct).toBeNull();
+      expect(json.live.confidence).toBeNull();
+      expect(json.live.summary).toMatch(/unavailable/i);
     });
   });
 });

@@ -747,7 +747,7 @@ export function RouteOptimizerView({ initialReports }: RouteOptimizerViewProps) 
                     className="bg-[#E9ECE6] border border-[#DDDCD3] rounded-lg px-2 py-1 text-[11px] text-[#293732]"
                   >
                     <option value="ALL">All Status</option>
-                    <option value="OPEN">Open</option>
+                    <option value="CONFIRMED">Confirmed</option>
                     <option value="ASSIGNED">Assigned</option>
                     <option value="IN_PROGRESS">In Progress</option>
                     <option value="DISPUTED">Disputed</option>

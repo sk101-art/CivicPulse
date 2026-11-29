@@ -83,6 +83,8 @@ test.describe('Mobile Viewport E2E: Desk Actions & Mobile Logout Flows', () => {
     const confirmButton = page.getByTestId('action-btn-CONFIRM');
     await expect(confirmButton).toBeVisible({ timeout: 10000 });
     await confirmButton.click();
+    // Status changes need an explicit second click.
+    await page.getByTestId('quick-action-confirm-yes').click();
 
     // 5. Verify status updates to CONFIRMED and action is logged in audit trail
     const drawer = page.getByTestId('issue-drawer');

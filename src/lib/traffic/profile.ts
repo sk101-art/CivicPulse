@@ -30,6 +30,60 @@ export interface PlaceProfileResult {
 export const PROFILE_TTL_DAYS = 14;
 const PROFILE_TTL_MS = PROFILE_TTL_DAYS * 24 * 60 * 60 * 1000;
 const PROBE_OFFSET_METRES = 150;
+/** A probe route longer than this multiple of the straight-line probe is a detour via other roads. */
+const PROBE_MAX_DETOUR_RATIO = 1.8;
+/** A probe route must pass this close to the issue point to describe the issue's own road. */
+const PROBE_MAX_MISS_METRES = 30;
+/**
+ * Version 2 profiles validate each probe route against the issue's own road and blend live samples
+ * in travel-time units. Version 1 rows (before this fix) are not reused.
+ */
+export const PROFILE_LOGIC_VERSION = 2;
+
+/**
+ * A live sample measures speed reduction r = (free - current) / free. Profiles store travel-time
+ * delay d = travel / freeTravel - 1. Since travel time is inversely proportional to speed,
+ * d = r / (1 - r). Converting keeps both on one scale before they are blended.
+ */
+export function speedReductionToDelayRatio(r: number): number {
+  const bounded = Math.min(0.95, Math.max(0, r));
+  return bounded / (1 - bounded);
+}
+
+/** Inverse of speedReductionToDelayRatio: the "% slower than free flow" shown to staff. */
+export function delayRatioToSlowerPct(delayRatio: number): number {
+  const d = Math.max(0, delayRatio);
+  return Math.round((d / (1 + d)) * 100);
+}
+
+/** True when a probe route stays on the issue's road: no detour and passes the issue point. */
+export function isRepresentativeProbe(
+  route: { distanceMeters: number; coords: [number, number][] },
+  issuePoint: LatLngPoint,
+  straightLineM: number
+): boolean {
+  if (!(route.distanceMeters > 0) || route.distanceMeters > straightLineM * PROBE_MAX_DETOUR_RATIO) return false;
+  if (!route.coords || route.coords.length === 0) return false;
+  // Local equirectangular projection (metres) is exact enough over a few hundred metres.
+  const mPerDegLat = 111_320;
+  const mPerDegLng = 111_320 * Math.cos((issuePoint.latitude * Math.PI) / 180);
+  const toXY = ([lat, lng]: [number, number]) => ({
+    x: (lng - issuePoint.longitude) * mPerDegLng,
+    y: (lat - issuePoint.latitude) * mPerDegLat,
+  });
+  const pts = route.coords.map(toXY);
+  let nearest = Math.hypot(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / len2)) : 0;
+    nearest = Math.min(nearest, Math.hypot(a.x + t * dx, a.y + t * dy));
+  }
+  return nearest <= PROBE_MAX_MISS_METRES;
+}
 
 /**
  * Calculates bearing in degrees between two lat/lng coordinates (0 = North, 90 = East).
@@ -221,28 +275,12 @@ export async function buildPlaceProfile(
       where: {
         issueId: issue.id,
         fetchedAt: { gte: validSince },
+        logicVersion: { gte: PROFILE_LOGIC_VERSION },
       },
       orderBy: [{ dayType: "asc" }, { hour: "asc" }],
     });
 
-    const isMajor = Boolean(
-      issue.roadClass &&
-        ["motorway", "trunk", "primary", "secondary"].includes(
-          issue.roadClass.toLowerCase()
-        )
-    );
-
-    const hasInvalidAllZeroDay =
-      isMajor &&
-      [DayType.WEEKDAY, DayType.WEEKEND].some((dt) => {
-        const daytime = existing.filter(
-          (p) => p.dayType === dt && p.hour >= 7 && p.hour <= 20
-        );
-        return daytime.length > 0 && daytime.every((p) => p.delayRatio === 0);
-      });
-
     const isComplete =
-      !hasInvalidAllZeroDay &&
       existing.length === 48 &&
       existing.every(
         (p) =>
@@ -265,26 +303,12 @@ export async function buildPlaceProfile(
       };
     }
 
-    // Retain existing TOMTOM_HISTORIC or LIVE_SAMPLE points so we only query missing/estimated hours,
-    // but drop any dayType whose daytime profile is all-zero on a major corridor
-    for (const dt of [DayType.WEEKDAY, DayType.WEEKEND]) {
-      const dtPoints = existing.filter((p) => p.dayType === dt);
-      const daytime = dtPoints.filter((p) => p.hour >= 7 && p.hour <= 20);
-      const isInvalid = isMajor && daytime.length > 0 && daytime.every((p) => p.delayRatio === 0);
-      if (!isInvalid) {
-        for (const p of dtPoints) {
-          if (
-            p.source === ProfileSource.TOMTOM_HISTORIC ||
-            p.source === ProfileSource.LIVE_SAMPLE
-          ) {
-            existingTomTomMap.set(`${p.dayType}-${p.hour}`, {
-              hour: p.hour,
-              dayType: p.dayType,
-              delayRatio: p.delayRatio,
-              source: p.source,
-            });
-          }
-        }
+    // Preserve actual provider observations, including genuine zero delay.
+    for (const p of existing) {
+      if (p.source === ProfileSource.TOMTOM_HISTORIC || p.source === ProfileSource.LIVE_SAMPLE) {
+        existingTomTomMap.set(`${p.dayType}-${p.hour}`, {
+          hour: p.hour, dayType: p.dayType, delayRatio: p.delayRatio, source: p.source,
+        });
       }
     }
 
@@ -294,6 +318,7 @@ export async function buildPlaceProfile(
         where: {
           segmentId: issue.segmentId,
           fetchedAt: { gte: validSince },
+        logicVersion: { gte: PROFILE_LOGIC_VERSION },
           AND: [
             { issueId: { not: issue.id } },
             { issueId: { not: null } },
@@ -322,6 +347,7 @@ export async function buildPlaceProfile(
               where: {
                 issueId: cp.issueId,
                 fetchedAt: { gte: validSince },
+        logicVersion: { gte: PROFILE_LOGIC_VERSION },
               },
               orderBy: [{ dayType: "asc" }, { hour: "asc" }],
             });
@@ -412,12 +438,13 @@ export async function buildPlaceProfile(
     const isWeekend = day === 0 || day === 6;
     const key = `${isWeekend ? DayType.WEEKEND : DayType.WEEKDAY}-${hour}`;
 
-    const delay =
+    const speedReduction =
       s.congestionR > 0
         ? s.congestionR
         : s.freeFlowSpeed > 0 && s.currentSpeed < s.freeFlowSpeed
           ? (s.freeFlowSpeed - s.currentSpeed) / s.freeFlowSpeed
           : 0;
+    const delay = speedReductionToDelayRatio(speedReduction);
 
     const current = sampleMap.get(key) || { sumDelay: 0, count: 0 };
     current.sumDelay += delay;
@@ -426,10 +453,13 @@ export async function buildPlaceProfile(
   }
 
   // 5. Build 48 hourly delay ratios (24 weekday + 24 weekend)
-  const isArterial =
+  // Main-road baseline only for main roads; local roads (e.g. TomTom FRC5/FRC6) use the local one.
+  const isArterial = Boolean(
     (issue.roadClass && ["primary", "secondary", "trunk", "motorway"].includes(issue.roadClass)) ||
-    (flow?.frc && ["FRC0", "FRC1", "FRC2"].includes(flow.frc)) ||
-    true;
+      (flow?.frc && ["FRC0", "FRC1", "FRC2"].includes(flow.frc))
+  );
+  const probeStraightLineM = calculateDistanceM(origin, destination);
+  const issuePoint: LatLngPoint = { latitude: issue.lat, longitude: issue.lng };
 
   const pointsToCreate: Array<{
     dayType: DayType;
@@ -441,7 +471,7 @@ export async function buildPlaceProfile(
   const nextTue = getNextTargetDate(2, now); // Tuesday
   const nextSun = getNextTargetDate(0, now); // Sunday
 
-  const dailyUsage = await getDailyTomTomCallCount().catch(() => 0);
+  const dailyUsage = await getDailyTomTomCallCount(undefined, "routing").catch(() => 0);
   const canUseTomTom = isConfigured("TOMTOM_API_KEY") && dailyUsage + 48 <= MAX_DAILY_QUOTA;
 
   const tasksToQuery: Array<{ dayType: DayType; hour: number; targetDate: Date }> = [];
@@ -500,7 +530,12 @@ export async function buildPlaceProfile(
             }
           }
 
-          if (routeResult && routeResult.routes.length > 0) {
+          // Only a probe that stays on the issue's own road describes this location's traffic.
+          if (
+            routeResult &&
+            routeResult.routes.length > 0 &&
+            isRepresentativeProbe(routeResult.routes[0], issuePoint, probeStraightLineM)
+          ) {
             const route = routeResult.routes[0];
             const travelTime = route.travelTimeSeconds;
             const noTraffic =
@@ -526,46 +561,9 @@ export async function buildPlaceProfile(
     pointsToCreate.push(...batchResults);
   }
 
-  // Validate that FRC0-FRC3 / arterial roads do not store an all-zero daytime profile.
-  // If historic time is missing or equals no-traffic for every hour, treat that day's profile as FAILED
-  // (source ESTIMATED with low confidence, retry next traffic-profile run) instead of storing zeros.
-  const isMajorRoad = Boolean(
-    (issue.roadClass && ["motorway", "trunk", "primary", "secondary"].includes(issue.roadClass.toLowerCase())) ||
-    (flow?.frc && ["FRC0", "FRC1", "FRC2", "FRC3"].includes(flow.frc))
-  );
-
-  for (const dayType of [DayType.WEEKDAY, DayType.WEEKEND]) {
-    const dayPoints = pointsToCreate.filter((p) => p.dayType === dayType);
-    const tomtomDaytime = dayPoints.filter(
-      (p) => p.source === ProfileSource.TOMTOM_HISTORIC && p.hour >= 7 && p.hour <= 20
-    );
-
-    const tomtomAllZero =
-      tomtomDaytime.length === 0 ||
-      tomtomDaytime.every((p) => p.delayRatio === 0);
-
-    if (isMajorRoad && tomtomAllZero) {
-      for (const p of dayPoints) {
-        p.delayRatio = getEstimatedHourlyDelay(p.hour, dayType, isArterial);
-        p.source = ProfileSource.ESTIMATED;
-      }
-    }
-  }
-
-  // Interpolate any hours missing TomTom data from neighbouring TomTom hours before blending live samples
+  // Interpolate only missing observations. Genuine zero delay from a valid
+  // provider response must not be replaced with an invented congestion baseline.
   interpolateMissingHours(pointsToCreate, isArterial);
-
-  // Safety guard: Never store an all-zero daytime profile for an FRC0-FRC3 road after interpolation
-  for (const dayType of [DayType.WEEKDAY, DayType.WEEKEND]) {
-    const dayPoints = pointsToCreate.filter((p) => p.dayType === dayType);
-    const daytimePoints = dayPoints.filter((p) => p.hour >= 7 && p.hour <= 20);
-    if (isMajorRoad && daytimePoints.every((p) => p.delayRatio === 0)) {
-      for (const p of dayPoints) {
-        p.delayRatio = getEstimatedHourlyDelay(p.hour, dayType, isArterial);
-        p.source = ProfileSource.ESTIMATED;
-      }
-    }
-  }
 
   // Blend live samples if present
   for (const p of pointsToCreate) {
@@ -601,6 +599,7 @@ export async function buildPlaceProfile(
         delayRatio: p.delayRatio,
         source: p.source,
         fetchedAt: now,
+        logicVersion: PROFILE_LOGIC_VERSION,
       })),
     });
   });

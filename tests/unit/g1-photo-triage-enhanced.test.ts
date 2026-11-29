@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { prisma } from "@/lib/db/prisma";
 import { Category, EvidenceRole, Status, Band } from "@prisma/client";
 import { processG1Triage, processG1Job } from "@/lib/ai/triage";
-import { assessIssueWithMeta } from "@/lib/ai/analyst";
+import { assessIssueWithMeta, NOT_ASSESSED_ENGINE } from "@/lib/ai/analyst";
 import { RULES_ENGINE } from "@/lib/ai/engineName";
 import { LlmAdapter, LlmGenerateResult } from "@/lib/external/llm/types";
 import { formatDateTimeIST } from "@/lib/time/ist";
@@ -114,6 +114,10 @@ describe("G1 Photo Triage enhancements: unknown mismatch, scene detection, warni
     const assessed = await assessIssueWithMeta(issue.id, { skipCache: true });
     expect(assessed.output.triage).toBeDefined();
     expect(assessed.output.triage?.flags).toContain("Photo doesn't show the reported issue");
+    // No condition/traffic/deterioration modelling for a photo that does not show the defect.
+    expect(assessed.output.engine).toBe(NOT_ASSESSED_ENGINE);
+    expect(assessed.output.summary).toMatch(/^Not assessed/);
+    expect(assessed.output.priorityAdjustmentRecommended).toBe(0);
 
     // G1 run time should NOT equal the report creation time (which was 24h ago)
     const formattedReportTime = formatDateTimeIST(reportCreatedAt);

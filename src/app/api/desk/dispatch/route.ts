@@ -99,6 +99,16 @@ export async function POST(req: Request) {
       return apiError(404, "NOT_FOUND", "One or more selected work orders could not be found");
     }
 
+    // Review gate: only reports the desk has confirmed as real issues can be worked on.
+    const unconfirmed = issues.filter((i) => i.status === Status.OPEN);
+    if (unconfirmed.length > 0) {
+      return apiError(
+        409,
+        "NOT_CONFIRMED",
+        `Confirm ${unconfirmed.length === 1 ? "this report" : `these ${unconfirmed.length} reports`} before dispatching field work: ${unconfirmed.map((i) => i.id).join(", ")}`
+      );
+    }
+
     const ineligible = issues.filter((i) => NON_DISPATCHABLE_STATUSES.has(i.status));
     if (ineligible.length > 0) {
       return apiError(
@@ -133,8 +143,8 @@ export async function POST(req: Request) {
           },
         });
 
-        const shouldAdvance =
-          issue.status === Status.OPEN || issue.status === Status.CONFIRMED;
+        // Only a CONFIRMED issue advances; issues already in work keep their status.
+        const shouldAdvance = issue.status === Status.CONFIRMED;
         const nextStatus = shouldAdvance ? Status.ASSIGNED : issue.status;
 
         if (shouldAdvance) {

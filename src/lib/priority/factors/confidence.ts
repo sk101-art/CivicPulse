@@ -5,6 +5,8 @@ export interface EvidenceItem {
   role: string; // "REPORT" | "CONFIRM"
   offline?: boolean;
   recaptureSuspected?: boolean;
+  /** false when AI photo triage (not the rules fallback) found the photo does not show the reported defect. */
+  showsReportedIssue?: boolean | null;
 }
 
 export interface ConfidenceInputs {
@@ -26,6 +28,10 @@ export function computeConfidence(
 
     for (const ev of inputs.evidenceList) {
       if (!["REPORT", "CONFIRM", "INITIAL_REPORT"].includes(ev.role)) {
+        continue;
+      }
+      // A photo that does not show the reported defect is not evidence for it.
+      if (ev.showsReportedIssue === false) {
         continue;
       }
       const weight = ev.offline || ev.recaptureSuspected

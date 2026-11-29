@@ -18,6 +18,8 @@ export interface PriorityInputs
     ConfidenceInputs {
   createdAt?: Date | null;
   forecastRainMm72h?: number;
+  /** false while the report awaits desk confirmation; undefined = not known (treated as confirmed). */
+  deskConfirmed?: boolean;
   isEventDay?: boolean;
 }
 
@@ -37,6 +39,11 @@ export interface PriorityBreakdown {
   finalPi: number;
   band: PriorityBand;
   isFloorApplied: boolean;
+  /** True when AI photo triage found that no submitted photo shows the reported defect. */
+  photoEvidenceUnverified: boolean;
+  isUnverifiedCapApplied: boolean;
+  /** True when the report is still awaiting desk confirmation. */
+  awaitingConfirmation: boolean;
   missing: string[];
 }
 
@@ -129,14 +136,33 @@ export function computePriority(
 
   let finalPi = Math.min(100, rawPi);
 
-  // Floor rule: if ageHours > 2 × slaHours then PI = max(PI, 60)
+  const evidenceReports = (inputs.evidenceList ?? []).filter((ev) =>
+    ["REPORT", "CONFIRM", "INITIAL_REPORT"].includes(ev.role)
+  );
+  const photoEvidenceUnverified =
+    evidenceReports.length > 0 && evidenceReports.every((ev) => ev.showsReportedIssue === false);
+
+  // Floor rule: if ageHours > 2 × slaHours then PI = max(PI, 60).
+  // Escalation by age is a consequence of a missed repair commitment, so it applies only to issues
+  // the desk has confirmed and whose photos show the defect.
+  const awaitingConfirmation = inputs.deskConfirmed === false;
   const slaHours = inputs.slaHours || config.defaultSlaHours;
   let isFloorApplied = false;
-  if (effectiveAgeHours > config.ageFloorSlaMultiplier * slaHours) {
+  if (
+    !photoEvidenceUnverified &&
+    !awaitingConfirmation &&
+    effectiveAgeHours > config.ageFloorSlaMultiplier * slaHours
+  ) {
     if (finalPi < config.ageFloorMinPi) {
       finalPi = config.ageFloorMinPi;
       isFloorApplied = true;
     }
+  }
+
+  let isUnverifiedCapApplied = false;
+  if (photoEvidenceUnverified && finalPi > config.unverifiedPhotoMaxPi) {
+    finalPi = config.unverifiedPhotoMaxPi;
+    isUnverifiedCapApplied = true;
   }
 
   finalPi = Math.round(finalPi * 10) / 10;
@@ -168,6 +194,9 @@ export function computePriority(
     finalPi,
     band,
     isFloorApplied,
+    photoEvidenceUnverified,
+    isUnverifiedCapApplied,
+    awaitingConfirmation,
     missing: Array.from(new Set(allMissing)),
   };
 
@@ -183,6 +212,16 @@ export function computePriority(
 
   if (isFloorApplied) {
     details.push("SLA breached (> 2x SLA): minimum floor of 60 enforced.");
+  }
+  if (awaitingConfirmation) {
+    details.push("Awaiting desk confirmation: the overdue minimum is not applied until the report is confirmed.");
+  }
+  if (photoEvidenceUnverified) {
+    details.push(
+      isUnverifiedCapApplied
+        ? `Photo evidence unverified: AI triage found no photo showing the reported ${inputs.category}; index held at ${config.unverifiedPhotoMaxPi} pending staff review.`
+        : `Photo evidence unverified: AI triage found no photo showing the reported ${inputs.category}; age floor not applied.`
+    );
   }
 
   const summary = `${band} priority (${finalPi.toFixed(1)}) — ${inputs.category} on ${inputs.roadClass || "unclassified road"}`;

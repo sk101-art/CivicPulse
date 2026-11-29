@@ -22,6 +22,7 @@ import { formatPriority } from '@/lib/priority';
 import { formatDateTimeIST, formatDateIST } from '@/lib/time/ist';
 import type { RepairWindowResult } from '@/lib/traffic/repairWindow';
 import { notifyIssueUpdated } from '@/lib/map/statusPresentation';
+import { IssueConditionsPanel } from '@/components/desk/IssueConditionsPanel';
 
 interface ActionLogEntry {
   id: string;
@@ -46,6 +47,12 @@ interface PersonnelOption {
 }
 
 interface AnalystData {
+  dataContext?: {
+    traffic?: string;
+    deterioration?: string;
+    profileSources?: string[];
+    profileFetchedAt?: string | null;
+  };
   summary?: string;
   reasoning?: string;
   suggestedAction?: string;
@@ -122,6 +129,11 @@ export interface DeskIssueItem {
     comments: number;
   };
   isSeed?: boolean;
+  needsDuplicateReview?: boolean;
+  /** Name of the citizen who filed the original report (desk queue review context). */
+  reporterName?: string | null;
+  /** AI photo-triage findings on the original report. */
+  photoFlags?: string[];
   contractorName?: string | null;
   tenderId?: string | null;
   warrantyUntil?: string | Date | null;
@@ -154,6 +166,7 @@ type DrawerTab =
   | 'Assignment'
   | 'SLA'
   | 'AI Analysis'
+  | 'Priority & Conditions'
   | 'Action History';
 
 const subscribeToPortalRoot = () => () => {};
@@ -173,6 +186,40 @@ function formatDisplayId(id: string): string {
     return `CP-${digits.slice(-4)}`;
   }
   return `CP-${id.slice(0, 6).toUpperCase()}`;
+}
+
+/** Audit-log titles. "CONFIRMED" is the legacy name for a merged citizen duplicate (no status change). */
+const HISTORY_LABELS: Record<string, string> = {
+  CONFIRM: 'Confirmed by desk',
+  CONFIRMED: 'Duplicate report merged',
+  DUPLICATE_MERGED: 'Duplicate report merged',
+  CREATED: 'Reported',
+  START_WORK: 'Work started',
+  CLAIM_FIX: 'Repair claimed',
+  ASSIGN_PERSONNEL: 'Personnel assigned',
+  SYSTEM_SLA: 'SLA deadline missed (found by scheduled check)',
+  AI_RECAPTURE_FLAGGED: 'AI flagged a possible screen photo',
+  AI_FLAGGED_CATEGORY_MISMATCH: 'AI flagged photo vs reported category',
+  AI_FLAGGED_INDOOR_SCENE: 'AI flagged an indoor photo',
+  AUTHORITY_FILED: 'Filed by desk',
+  REJECT: 'Rejected by desk',
+  REOPEN: 'Reopened by desk',
+  ASSIGN_AGENCY: 'Agency assigned',
+  REASSIGN_AGENCY: 'Agency reassigned',
+  OVERRIDE_BAND: 'Priority band overridden',
+  VERIFY_FIX: 'Repair verified',
+  DISPUTE_FIX: 'Repair disputed',
+  STATUS_CORRECTED: 'Status corrected',
+};
+
+function historyTitle(log: ActionLogEntry): string {
+  return HISTORY_LABELS[log.action] || log.action.replace(/_/g, ' ');
+}
+
+function statusChange(log: ActionLogEntry): string | null {
+  if (!log.toStatus || log.fromStatus === log.toStatus) return null;
+  const fmt = (s: string) => s.replace(/_/g, ' ');
+  return log.fromStatus ? `${fmt(log.fromStatus)} → ${fmt(log.toStatus)}` : `Status: ${fmt(log.toStatus)}`;
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -223,6 +270,9 @@ export function IssueDrawer({
   const [capturedFixEvidence, setCapturedFixEvidence] = useState<CapturedEvidence | null>(null);
   const [showFixCamera, setShowFixCamera] = useState<boolean>(false);
   const [claimConfirmStep, setClaimConfirmStep] = useState<boolean>(false);
+  // Status changes with no form (Confirm, Start Work) need an explicit second click.
+  const [pendingQuick, setPendingQuick] = useState<{ action: IssueAction; issueId: string } | null>(null);
+  const pendingQuickAction = pendingQuick && pendingQuick.issueId === issue?.id ? pendingQuick.action : null;
   const [contractorName, setContractorName] = useState(issue?.contractorName || '');
   const [tenderId, setTenderId] = useState(issue?.tenderId || '');
   const [liabilityClauseRef, setLiabilityClauseRef] = useState(issue?.liabilityClauseRef || '');
@@ -266,14 +316,15 @@ export function IssueDrawer({
     fetchPersonnels();
   }, [issue, agencies]);
 
-  // Fetch real AI assessment when AI Analysis tab is opened
+  const analystIssueId = issue?.id;
+  // Fetch once per issue/tab activation. Loading state must not cancel its own request.
   useEffect(() => {
-    if (!issue || activeTab !== 'AI Analysis' || analystSummary || loadingAnalyst) return;
+    if (!analystIssueId || activeTab !== 'AI Analysis') return;
     let cancelled = false;
     // Mark the request pending before synchronizing the selected tab with the API.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoadingAnalyst(true);
-    fetch(`/api/issues/${issue.id}/analyst`)
+    fetch(`/api/issues/${analystIssueId}/analyst`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data) {
@@ -287,7 +338,7 @@ export function IssueDrawer({
     return () => {
       cancelled = true;
     };
-  }, [issue, activeTab, analystSummary, loadingAnalyst]);
+  }, [analystIssueId, activeTab]);
 
   if (!issue || !portalRoot) return null;
 
@@ -302,9 +353,21 @@ export function IssueDrawer({
   const latestReport = issue.reports?.[0];
   const photoUrl = latestReport?.photoUrl || null;
   const reporterDisplay =
+    issue.reporterName ||
     latestReport?.user?.name ||
-    latestReport?.user?.email?.split('@')[0] ||
-    'Citizen Reporter';
+    (issue.reporterName === null && !latestReport ? 'Municipal desk' : 'Citizen');
+  const awaitingReview = issue.status === Status.OPEN;
+  const isRejected = issue.status === Status.REJECTED;
+  const repairSlaHours = issue.agency?.slaHours ?? 72;
+  const bandChipClass =
+    effectiveBand === 'CRITICAL'
+      ? 'bg-[#FCEBE6] text-[#B76F60] border-[#F5C7BD]'
+      : effectiveBand === 'HIGH'
+        ? 'bg-[#FBF1E3] text-[#9A6A2E] border-[#EED9B8]'
+        : effectiveBand === 'MEDIUM'
+          ? 'bg-[#EAF2F0] text-[#355858] border-[#D0E2DF]'
+          : 'bg-[#E9ECE6] text-[#65736B] border-[#DDDCD3]';
+  const statusLabel = awaitingReview ? 'Awaiting review' : issue.status.replace(/_/g, ' ');
   const currentAssignment = issue.assignments?.[0];
 
   const refreshLogs = async () => {
@@ -358,6 +421,10 @@ export function IssueDrawer({
 
   const handleAssignPersonnel = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (issue.status === Status.OPEN || issue.status === Status.REJECTED) {
+      setActionError('Confirm this report as a real issue before assigning field personnel.');
+      return;
+    }
     if (!selectedPersonnelId) {
       setActionError('Please select an active field personnel member.');
       return;
@@ -396,9 +463,10 @@ export function IssueDrawer({
     setActionSuccess(null);
     setClaimConfirmStep(false);
     if (action === 'CONFIRM' || action === 'START_WORK') {
-      executeAction(action);
+      setPendingQuick({ action, issueId: issue.id });
       return;
     }
+    setPendingQuick(null);
     if (action === 'ASSIGN_AGENCY' || action === 'REASSIGN_AGENCY') {
       const fallbackAgency = agencies.find((a) => a.id !== issue.agencyId)?.id || agencies[0]?.id || '';
       setSelectedAgencyId(action === 'REASSIGN_AGENCY' ? fallbackAgency : (issue.agencyId || fallbackAgency));
@@ -553,6 +621,7 @@ export function IssueDrawer({
     'Assignment',
     'SLA',
     'AI Analysis',
+    'Priority & Conditions',
     'Action History',
   ];
 
@@ -581,9 +650,18 @@ export function IssueDrawer({
               <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-[#E9ECE6] text-[#293732] border border-[#DDDCD3]">
                 {categoryLabel}
               </span>
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-[#FCEBE6] text-[#B76F60] border border-[#F5C7BD]">
-                {effectiveBand} Priority
+              <span
+                data-testid="drawer-band-chip"
+                title={awaitingReview ? 'Provisional until the desk confirms the report' : undefined}
+                className={`text-xs font-semibold px-2.5 py-0.5 rounded-md border ${bandChipClass}`}
+              >
+                {awaitingReview ? 'Provisional · ' : ''}{effectiveBand} Priority
               </span>
+              {awaitingReview && (
+                <span data-testid="awaiting-review-chip" className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-[#FBF1E3] text-[#9A6A2E] border border-[#EED9B8]">
+                  Awaiting review
+                </span>
+              )}
             </div>
           </div>
 
@@ -643,6 +721,51 @@ export function IssueDrawer({
             {/* TAB: Overview */}
             {activeTab === 'Overview' && (
               <div className="space-y-5 animate-in fade-in duration-150">
+                {awaitingReview && (
+                  <section
+                    data-testid="review-gate-banner"
+                    className="bg-[#FBF1E3] rounded-2xl p-4 border border-[#EED9B8] space-y-2 text-xs text-[#293732]"
+                  >
+                    <p className="font-semibold text-[#9A6A2E] uppercase tracking-wider text-[11px]">Awaiting desk review</p>
+                    <p>
+                      This citizen report is not yet a recognised issue. Confirm it only if the evidence shows a real problem:
+                      confirming makes it visible on public maps, starts the {repairSlaHours}-hour repair SLA and allows field
+                      assignment. Until then it stays private, no SLA runs and its priority is provisional.
+                    </p>
+                    {((issue.photoFlags?.length ?? 0) > 0 || issue.needsDuplicateReview) && (
+                      <ul className="space-y-1">
+                        {(issue.photoFlags ?? []).map((flag) => (
+                          <li key={flag} className="flex items-start gap-1.5 text-[#B76F60]">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" /> {flag}
+                          </li>
+                        ))}
+                        {issue.needsDuplicateReview && (
+                          <li className="flex items-start gap-1.5 text-[#B76F60]">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" /> Flagged for duplicate or evidence review
+                          </li>
+                        )}
+                      </ul>
+                    )}
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        data-testid="review-confirm"
+                        onClick={() => handleActionClick('CONFIRM')}
+                        className="px-3 py-1.5 rounded-lg bg-[#355858] hover:bg-[#293732] text-white font-semibold cursor-pointer"
+                      >
+                        Confirm as real issue
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="review-reject"
+                        onClick={() => handleActionClick('REJECT')}
+                        className="px-3 py-1.5 rounded-lg border border-[#F5C7BD] bg-white text-[#B76F60] hover:bg-[#FCEBE6] font-semibold cursor-pointer"
+                      >
+                        Reject report
+                      </button>
+                    </div>
+                  </section>
+                )}
                 <div className="bg-[#FFFFFF] rounded-2xl p-5 border border-[#DDDCD3] shadow-[0_4px_16px_rgba(41,55,50,0.04)] space-y-4">
                   <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[#DDDCD3] bg-[#E9ECE6]">
                     {photoUrl ? (
@@ -664,7 +787,7 @@ export function IssueDrawer({
                     <div className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-[#DDDCD3]/60">
                       <span className="text-[#65736B] font-medium">Status</span>
                       <span className="rounded-lg bg-[#E9ECE6] border border-[#DDDCD3] px-2.5 py-1 text-xs font-semibold text-[#293732]">
-                        {issue.status.replace(/_/g, ' ')}
+                        {statusLabel}
                       </span>
                     </div>
 
@@ -685,7 +808,7 @@ export function IssueDrawer({
                     <div className="flex items-center justify-between py-1.5 border-b border-[#DDDCD3]/60">
                       <span className="text-[#65736B] font-medium">Reported on</span>
                       <span className="font-medium text-[#293732] font-mono">
-                        {formatDateTimeIST(latestReport?.capturedAt || issue.createdAt)}
+                        {formatDateTimeIST(issue.createdAt)}
                       </span>
                     </div>
 
@@ -1172,7 +1295,7 @@ export function IssueDrawer({
 
                       <button
                         type="submit"
-                        disabled={assigningPersonnel || !selectedPersonnelId}
+                        disabled={assigningPersonnel || !selectedPersonnelId || awaitingReview || isRejected}
                         data-testid="assign-personnel-submit"
                         className="w-full py-2.5 px-4 rounded-xl bg-[#355858] hover:bg-[#293732] text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                       >
@@ -1192,16 +1315,29 @@ export function IssueDrawer({
                   SLA &amp; Warranty Telemetry
                 </h3>
                 <div className="space-y-2">
-                  <div className="p-3 bg-[#E9ECE6] rounded-xl flex items-center justify-between">
-                    <span className="text-[#65736B]">SLA Deadline</span>
-                    <span className="font-mono font-semibold">{formatDateTimeIST(issue.slaDueAt)}</span>
-                  </div>
-                  <div className="p-3 bg-[#E9ECE6] rounded-xl flex items-center justify-between">
-                    <span className="text-[#65736B]">SLA Compliance Status</span>
-                    <span className={`font-semibold ${issue.slaBreached ? 'text-[#B76F60]' : 'text-[#537C60]'}`}>
-                      {issue.slaBreached ? 'Breached' : 'Within SLA Window'}
-                    </span>
-                  </div>
+                  {awaitingReview || isRejected ? (
+                    <div data-testid="sla-not-started" className="p-3 bg-[#FAF9F5] border border-dashed border-[#DDDCD3] rounded-xl text-[#293732] space-y-1">
+                      <p className="font-semibold">{isRejected ? 'No repair SLA: the report was rejected.' : 'Repair SLA not started.'}</p>
+                      {!isRejected && (
+                        <p className="text-[#65736B]">
+                          The {repairSlaHours}-hour repair SLA starts when the desk confirms this report. Reported {formatDateTimeIST(issue.createdAt)}.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="p-3 bg-[#E9ECE6] rounded-xl flex items-center justify-between">
+                        <span className="text-[#65736B]">SLA Deadline ({repairSlaHours} h from confirmation)</span>
+                        <span className="font-mono font-semibold">{formatDateTimeIST(issue.slaDueAt)}</span>
+                      </div>
+                      <div className="p-3 bg-[#E9ECE6] rounded-xl flex items-center justify-between">
+                        <span className="text-[#65736B]">SLA Compliance Status</span>
+                        <span className={`font-semibold ${issue.slaBreached ? 'text-[#B76F60]' : 'text-[#537C60]'}`}>
+                          {issue.slaBreached ? 'Breached' : 'Within SLA Window'}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   <div className="p-3 bg-[#E9ECE6] rounded-xl flex items-center justify-between">
                     <span className="text-[#65736B]">Warranty Until</span>
                     <span className="font-medium text-[#293732]">
@@ -1211,6 +1347,9 @@ export function IssueDrawer({
                 </div>
               </div>
             )}
+
+            {/* TAB: Priority & Conditions — score breakdown, traffic and rain the index is computed from */}
+            {activeTab === 'Priority & Conditions' && <IssueConditionsPanel issueId={issue.id} />}
 
             {/* TAB: AI Analysis (Real API call) */}
             {activeTab === 'AI Analysis' && (
@@ -1236,6 +1375,12 @@ export function IssueDrawer({
                     <p className="text-[#293732] leading-relaxed bg-[#FAF9F5] p-3 rounded-xl border border-[#E5E9E3]">
                       {analystSummary.summary || 'Assessment recorded.'}
                     </p>
+                    {analystSummary.dataContext && <div className="rounded-xl border border-[#DDDCD3] p-3 text-xs text-[#65736B]">
+                      <p>Traffic source: {analystSummary.dataContext.traffic ?? 'unavailable'}</p>
+                      <p>Deterioration: {analystSummary.dataContext.deterioration ?? 'unavailable'}</p>
+                      <p>Planning profile: {analystSummary.dataContext.profileSources?.join(', ') || 'unavailable'}</p>
+                      <p>Profile last fetched: {analystSummary.dataContext.profileFetchedAt ? formatDateTimeIST(analystSummary.dataContext.profileFetchedAt) : 'unavailable'}</p>
+                    </div>}
                     {analystSummary.reasoning && (
                       <div className="text-[#65736B] text-[11px]">
                         <strong className="text-[#293732]">Reasoning:</strong> {analystSummary.reasoning}
@@ -1289,9 +1434,14 @@ export function IssueDrawer({
                       <div key={log.id} className="p-3 bg-[#E9ECE6] rounded-xl flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <span className="font-semibold text-[#293732] block">
-                            {log.action.replace(/_/g, ' ')}
+                            {historyTitle(log)}
                           </span>
                           <span className="text-[#65736B] text-[11px]">by {log.actorName}</span>
+                          {statusChange(log) && (
+                            <span data-testid="history-status-change" className="block text-[11px] font-mono text-[#355858]">
+                              {statusChange(log)}
+                            </span>
+                          )}
                           {log.note && (
                             <p className="text-[#293732] italic text-[11px] mt-0.5">&quot;{log.note}&quot;</p>
                           )}
@@ -1309,14 +1459,52 @@ export function IssueDrawer({
         </div>
 
         {/* Drawer Bottom Action Bar (State-Machine Driven!) */}
+        {pendingQuickAction && (
+          <div
+            data-testid="quick-action-confirm"
+            role="alertdialog"
+            aria-label={`Confirm ${ACTION_LABELS[pendingQuickAction] || pendingQuickAction}`}
+            className="px-6 py-3 border-t border-[#DDDCD3] bg-[#FAF9F5] flex flex-wrap items-center justify-between gap-2 text-xs text-[#293732]"
+          >
+            <span>
+              {pendingQuickAction === 'CONFIRM'
+                ? 'Mark this issue as confirmed by the desk? This is recorded in the audit log under your account.'
+                : 'Mark field work as started? This is recorded in the audit log under your account.'}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingQuick(null)}
+                className="px-3 py-1.5 rounded-lg border border-[#DDDCD3] bg-white hover:bg-[#F3F2EB] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="quick-action-confirm-yes"
+                disabled={isPending}
+                onClick={() => {
+                  const action = pendingQuickAction;
+                  setPendingQuick(null);
+                  executeAction(action);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#355858] hover:bg-[#293732] text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Yes, {(ACTION_LABELS[pendingQuickAction] || pendingQuickAction).toLowerCase()}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="p-4 px-6 border-t border-[#DDDCD3] bg-[#FFFFFF] shadow-[0_-4px_12px_rgba(0,0,0,0.03)] flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
+            disabled={awaitingReview || isRejected}
+            title={awaitingReview ? 'Confirm the report before assigning field personnel' : isRejected ? 'Rejected reports cannot be assigned' : undefined}
             onClick={() => {
               setActiveTab('Assignment');
               setActiveForm(null);
             }}
-            className="px-3.5 py-2 rounded-xl bg-[#FAF9F5] border border-[#DDDCD3] text-[#355858] hover:border-[#527B7A] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
+            className="px-3.5 py-2 rounded-xl bg-[#FAF9F5] border border-[#DDDCD3] text-[#355858] hover:border-[#527B7A] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Users className="w-3.5 h-3.5" />
             <span>Assign Personnel</span>

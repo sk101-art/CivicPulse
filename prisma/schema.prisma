@@ -384,6 +384,8 @@ model PlaceTrafficProfile {
   delayRatio  Float
   source      ProfileSource @default(ESTIMATED)
   fetchedAt   DateTime      @default(now())
+  /// Build logic version; rows below PROFILE_LOGIC_VERSION are ignored and rebuilt.
+  logicVersion Int          @default(1)
 
   issue       Issue?        @relation(fields: [issueId], references: [id], onDelete: Cascade)
   segment     RoadSegment?  @relation(fields: [segmentId], references: [id], onDelete: SetNull)
@@ -594,4 +596,12 @@ model AdminAudit {
   note      String
   details   Json?
   createdAt DateTime @default(now())
+}
+
+// Shared login attempt budget. Identifiers are SHA-256 hashes, never raw email addresses.
+model LoginAttemptBucket {
+  key       String   @id
+  attempts  Int      @default(1)
+  expiresAt DateTime
+  @@index([expiresAt])
 }

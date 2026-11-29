@@ -14,6 +14,7 @@ import { runAiAssessJob } from "@/lib/ai/analyst";
 import { runRepairWindowsJob } from "@/lib/jobs/repairWindows";
 import { runGeocodeBackfillJob } from "@/lib/jobs/geocodeBackfill";
 import { sanitizeErrorMessage } from "@/lib/api/errors";
+import { ACTIVE_CONFIRMED_STATUSES } from "@/lib/issues/visibility";
 
 /** Each run must finish well inside a serverless function's time limit. */
 const TIME_BUDGET_MS = 40_000;
@@ -24,13 +25,8 @@ export const JOB_HARD_TIMEOUT_MS = 50_000;
 const PILOT_WEATHER_POINT = { key: "pilot", lat: 12.9575, lng: 77.7011 };
 
 /** Statuses where the desk still owes action, so the SLA clock is running. */
-const SLA_ACTIVE_STATUSES: Status[] = [
-  Status.OPEN,
-  Status.CONFIRMED,
-  Status.ASSIGNED,
-  Status.IN_PROGRESS,
-  Status.DISPUTED,
-];
+// The repair SLA runs only for desk-confirmed work; an unreviewed report has no repair deadline.
+const SLA_ACTIVE_STATUSES: Status[] = ACTIVE_CONFIRMED_STATUSES;
 
 export const JOB_NAMES = [
   "sla-check",
@@ -171,6 +167,7 @@ async function runWeather(startedAt: number): Promise<Omit<JobResult, "job" | "d
              ST_X(ST_Centroid(geom::geometry)) AS lng
       FROM "Ward"
       WHERE geom IS NOT NULL
+      ORDER BY COALESCE((SELECT MAX("fetchedAt") FROM "WeatherForecast" f WHERE f."pointKey" = "Ward".id), 'epoch'::timestamp) ASC
     `
     .catch(() => []);
 
@@ -185,13 +182,15 @@ async function runWeather(startedAt: number): Promise<Omit<JobResult, "job" | "d
   for (const p of points) {
     if (!budgetLeft(startedAt)) break;
     try {
-      await syncWeatherForecast(p.key, p.lat, p.lng);
-      processed++;
+      const result = await syncWeatherForecast(p.key, p.lat, p.lng);
+      if (result.count > 0) processed++;
+      else failed++;
     } catch {
       failed++;
     }
   }
-  return { processed, failed };
+  const remaining = Math.max(0, points.length - processed - failed);
+  return { processed, failed, remaining, partial: remaining > 0 };
 }
 
 /** M4: recomputes the Priority Index for open issues, least recently updated first. */
