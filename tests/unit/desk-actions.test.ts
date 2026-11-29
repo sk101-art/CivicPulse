@@ -137,11 +137,18 @@ describe("T25 Acceptance: Desk actions endpoint, action log, agencies and handof
       body: JSON.stringify({ action: "CONFIRM", note: "Confirmed by Desk A" }),
     });
 
+    const confirmedAt = Date.now();
     const res = await POST(req, { params: Promise.resolve({ id: testIssueId }) });
     expect(res.status).toBe(200);
     const body = await res.json();
 
     expect(body.issue.status).toBe("CONFIRMED");
+    // The repair SLA starts at confirmation, not at the original report time.
+    const stored = await prisma.issue.findUnique({ where: { id: testIssueId }, include: { agency: true } });
+    const slaMs = (stored?.agency?.slaHours ?? 72) * 3600 * 1000;
+    expect(stored?.slaBreached).toBe(false);
+    expect(stored!.slaDueAt.getTime()).toBeGreaterThanOrEqual(confirmedAt + slaMs - 5_000);
+    expect(stored!.slaDueAt.getTime()).toBeLessThanOrEqual(Date.now() + slaMs + 5_000);
     expect(body.actionLog.action).toBe("CONFIRM");
     expect(body.actionLog.actorId).toBe(deskAUser.id);
 

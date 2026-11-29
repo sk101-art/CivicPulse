@@ -4,6 +4,7 @@ import { apiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/db/prisma";
 import { NextResponse } from "next/server";
 import { Role, Band, Category, Prisma } from "@prisma/client";
+import { withReviewContext } from "@/lib/desk/reviewContext";
 
 const BAND_PRIORITY: Record<Band, number> = {
   CRITICAL: 4,
@@ -109,10 +110,12 @@ export async function GET(req: Request) {
       return b.priority - a.priority;
     });
 
+    const enriched = await withReviewContext(issues);
+
     return NextResponse.json(
       {
-        issues,
-        total: issues.length,
+        issues: enriched,
+        total: enriched.length,
       },
       {
         status: 200,

@@ -1,6 +1,9 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
 import { DeteriorationRisk, Category, Status, Prisma } from "@prisma/client";
+import { triageEvidenceSignals } from "@/lib/ai/triageSignals";
+import { ACTIVE_CONFIRMED_STATUSES, isDeskConfirmed } from "@/lib/issues/visibility";
+import { PROFILE_LOGIC_VERSION } from "@/lib/traffic/profile";
 
 export interface DeteriorationDriver {
   name: string;
@@ -199,11 +202,13 @@ export async function assessIssueDeterioration(issueId: string): Promise<Deterio
     where: { id: issueId },
     select: {
       id: true,
+      status: true,
       category: true,
       sizeClass: true,
       segmentId: true,
       wardId: true,
       createdAt: true,
+      reports: { select: { role: true, aiTriage: true } },
       segment: {
         select: {
           id: true,
@@ -212,7 +217,7 @@ export async function assessIssueDeterioration(issueId: string): Promise<Deterio
         },
       },
       trafficProfiles: {
-        where: { dayType: "WEEKDAY", hour: 18 },
+        where: { dayType: "WEEKDAY", hour: 18, logicVersion: { gte: PROFILE_LOGIC_VERSION } },
         select: { delayRatio: true },
         take: 1,
       },
@@ -220,6 +225,19 @@ export async function assessIssueDeterioration(issueId: string): Promise<Deterio
   });
 
   if (!issue) return null;
+
+  // Deterioration is modelled only for a defect the desk has confirmed and a photo shows.
+  // Anything else gets no estimate (and any earlier estimate is cleared), never a modelled score.
+  const evidence = issue.reports.filter((r) => r.role === "REPORT" || r.role === "CONFIRM");
+  const photoUnverified =
+    evidence.length > 0 && evidence.every((r) => triageEvidenceSignals(r.aiTriage).showsReportedIssue === false);
+  if (!isDeskConfirmed(issue.status) || photoUnverified) {
+    await prisma.issue.update({
+      where: { id: issue.id },
+      data: { deteriorationScore: null, deteriorationRisk: null, expectedDaysToWorsen: null, insightsComputedAt: new Date() },
+    });
+    return null;
+  }
 
   // Past 7 days rainfall sum for this ward / pilot
   const now = new Date();
@@ -318,14 +336,14 @@ export async function runDailyInsightsJob(
   // Total active issues
   const totalActive = await prisma.issue.count({
     where: {
-      status: { in: [Status.OPEN, Status.IN_PROGRESS, Status.CONFIRMED] },
+      status: { in: [Status.OPEN, ...ACTIVE_CONFIRMED_STATUSES] }, // OPEN only to clear stale estimates
     },
   });
 
   // 1. Fetch active issues in batches (max 15 per run), least-recently-computed first
   const candidateIssues = await prisma.issue.findMany({
     where: {
-      status: { in: [Status.OPEN, Status.IN_PROGRESS, Status.CONFIRMED] },
+      status: { in: [Status.OPEN, ...ACTIVE_CONFIRMED_STATUSES] }, // OPEN only to clear stale estimates
     },
     select: { id: true, segmentId: true },
     orderBy: [

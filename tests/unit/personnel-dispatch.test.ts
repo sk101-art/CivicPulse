@@ -25,7 +25,7 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
     }
   });
 
-  it("assigns personnel to an OPEN issue without confirming it on the desk's behalf", async () => {
+  it("refuses to assign personnel to an unconfirmed report, then assigns once the desk confirms it", async () => {
     const authUser = await prisma.user.findFirst({ where: { role: Role.AUTHORITY } });
     if (!authUser) throw new Error("Seed authority user required");
     authorityUserId = authUser.id;
@@ -64,12 +64,26 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
       body: JSON.stringify({ personnelId: personnel.id, note: "Urgent dispatch" }),
     });
 
-    const res = await assignPersonnelPOST(req, { params: Promise.resolve({ id: issue.id }) });
+    const refused = await assignPersonnelPOST(req, { params: Promise.resolve({ id: issue.id }) });
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(await refused.json())).toContain("NOT_CONFIRMED");
+    expect(await prisma.assignment.count({ where: { issueId: issue.id } })).toBe(0);
+    expect((await prisma.issue.findUnique({ where: { id: issue.id } }))?.status).toBe(Status.OPEN);
+
+    await prisma.issue.update({ where: { id: issue.id }, data: { status: Status.CONFIRMED } });
+    const res = await assignPersonnelPOST(
+      new Request(`http://localhost/api/issues/${issue.id}/assign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ personnelId: personnel.id, note: "Urgent dispatch" }),
+      }),
+      { params: Promise.resolve({ id: issue.id }) }
+    );
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.success).toBe(true);
     expect(data.assignment.personnelId).toBe(personnel.id);
-    expect(data.issue.status).toBe(Status.OPEN);
+    expect(data.issue.status).toBe(Status.ASSIGNED);
 
     const dbAssignment = await prisma.assignment.findFirst({
       where: { issueId: issue.id, status: AssignmentStatus.PENDING },
@@ -80,8 +94,7 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
       where: { issueId: issue.id, action: "ASSIGN_PERSONNEL" },
     });
     expect(log?.note).toContain("Test Field Officer");
-    expect(log?.toStatus).toBe(Status.OPEN);
-    expect(log?.note).toContain("awaiting staff confirmation");
+    expect(log?.toStatus).toBe(Status.ASSIGNED);
   });
 
   it("batch dispatches multiple issues to a personnel via /api/desk/dispatch", async () => {
@@ -134,7 +147,20 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
       }),
     });
 
-    const res = await dispatchRoutePOST(req);
+    // A route containing an unconfirmed report is refused as a whole; nothing is assigned.
+    const refused = await dispatchRoutePOST(req);
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(await refused.json())).toContain(issueA.id);
+    expect(await prisma.assignment.count({ where: { issueId: { in: [issueA.id, issueB.id] } } })).toBe(0);
+
+    await prisma.issue.update({ where: { id: issueA.id }, data: { status: Status.CONFIRMED } });
+    const res = await dispatchRoutePOST(
+      new Request("http://localhost/api/desk/dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ personnelId: personnel.id, issueIds: [issueA.id, issueB.id] }),
+      })
+    );
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.success).toBe(true);
@@ -142,8 +168,7 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
 
     const updatedA = await prisma.issue.findUnique({ where: { id: issueA.id } });
     const updatedB = await prisma.issue.findUnique({ where: { id: issueB.id } });
-    // OPEN stays OPEN until the desk confirms it; CONFIRMED advances to ASSIGNED.
-    expect(updatedA?.status).toBe(Status.OPEN);
+    expect(updatedA?.status).toBe(Status.ASSIGNED);
     expect(updatedB?.status).toBe(Status.ASSIGNED);
   });
 });

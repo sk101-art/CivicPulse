@@ -4,6 +4,7 @@ import { PRIORITY_CONFIG } from "@/config/priority";
 import { Band } from "@prisma/client";
 import { calculateMedianCongestionR, mapFrcToRoadClass } from "@/lib/traffic/congestion";
 import { triageEvidenceSignals } from "@/lib/ai/triageSignals";
+import { isDeskConfirmed } from "@/lib/issues/visibility";
 
 /**
  * Recomputes the Priority Index (PI), Band, Breakdown, and Sentence Facts for a single issue.
@@ -112,6 +113,7 @@ export async function recomputeIssuePriority(issueId: string): Promise<number> {
       };
     }),
     forecastRainMm72h,
+    deskConfirmed: isDeskConfirmed(issue.status),
   };
 
   const result = computePriority(priorityInputs, PRIORITY_CONFIG, now);

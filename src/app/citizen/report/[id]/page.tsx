@@ -5,6 +5,7 @@ import { redirect, notFound } from "next/navigation";
 import { EvidenceRole } from "@prisma/client";
 import { categoryLabel, displayLocation } from "@/lib/issues/display";
 import { buildIssueTimelineAndDetails } from "@/lib/issues/timeline";
+import { canViewIssue } from "@/lib/issues/visibility";
 import { ReportDetailView } from "@/components/report/ReportDetailView";
 
 const issueInclude = {
@@ -37,7 +38,8 @@ export default async function ReportDetails({
   ]);
   const issue = byIssue ?? byReport?.issue ?? null;
 
-  if (!issue) {
+  // Another citizen's unconfirmed or rejected report stays private to its reporters and the desk.
+  if (!issue || !canViewIssue({ id: session.user?.id, role: session.user?.role }, issue)) {
     notFound();
   }
 

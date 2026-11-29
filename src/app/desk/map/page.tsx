@@ -16,9 +16,9 @@ export default async function DeskMapPage() {
 
   const issues = await prisma.issue.findMany({
     where: {
+      // Only desk-confirmed work orders can be routed and dispatched.
       status: {
         in: [
-          Status.OPEN,
           Status.CONFIRMED,
           Status.ASSIGNED,
           Status.IN_PROGRESS,

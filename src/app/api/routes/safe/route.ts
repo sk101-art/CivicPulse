@@ -18,6 +18,7 @@ import { matchSegmentsToRoute } from "@/lib/routing/matchSegments";
 import { prisma } from "@/lib/db/prisma";
 import { Band } from "@prisma/client";
 import { withAuth } from "@/lib/api/auth";
+import { ACTIVE_CONFIRMED_STATUSES } from "@/lib/issues/visibility";
 
 const pointSchema = z.union([
   z.object({
@@ -117,7 +118,7 @@ export async function POST(req: NextRequest) {
     try {
       const criticalBlockingIssues = await prisma.issue.findMany({
         where: {
-          status: { in: ["OPEN", "CONFIRMED", "IN_PROGRESS", "DISPUTED"] },
+          status: { in: ACTIVE_CONFIRMED_STATUSES }, // unconfirmed reports never reroute citizens
           band: Band.CRITICAL,
           blockedShare: "full",
         },
@@ -168,7 +169,7 @@ export async function POST(req: NextRequest) {
         if (segmentIds.length > 0) {
           const dbIssues = await prisma.issue.findMany({
             where: {
-              status: { in: ["OPEN", "CONFIRMED", "IN_PROGRESS", "DISPUTED"] },
+              status: { in: ACTIVE_CONFIRMED_STATUSES }, // unconfirmed reports never reroute citizens
               segmentId: { in: segmentIds },
             },
             select: {

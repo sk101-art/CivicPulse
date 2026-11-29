@@ -8,6 +8,7 @@ import {
   calculateDistanceM,
   formatTomTomDepartAt,
   interpolateMissingHours,
+  PROFILE_LOGIC_VERSION,
 } from "@/lib/traffic/profile";
 import {
   tryIncrementDailyQuota,
@@ -207,6 +208,7 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
             delayRatio: hour === 9 ? 0.55 : 0.2,
             source: ProfileSource.TOMTOM_HISTORIC,
             fetchedAt,
+            logicVersion: PROFILE_LOGIC_VERSION,
           }))
         ),
       });
@@ -290,6 +292,27 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
 
       expect(nearbyResult.fromCache).toBe(true);
       expect(nearbyResult.sharedFrom).toBe(testIssueId);
+    });
+
+    it("does not reuse a profile built by the old (version 1) logic", async () => {
+      await seedCompleteHistoricProfile(testIssueId);
+      await prisma.placeTrafficProfile.updateMany({ where: { issueId: testIssueId }, data: { logicVersion: 1 } });
+      // No shareable neighbour either, so the profile must be rebuilt.
+      await prisma.placeTrafficProfile.deleteMany({
+        where: { segmentId: testIssue.segmentId, NOT: { issueId: testIssueId } },
+      });
+
+      const rebuilt = await buildPlaceProfile({
+        id: testIssueId,
+        lat: testIssue.lat,
+        lng: testIssue.lng,
+        segmentId: testIssue.segmentId,
+        roadClass: "primary",
+      });
+      expect(rebuilt.fromCache).toBe(false);
+      const stored = await prisma.placeTrafficProfile.findMany({ where: { issueId: testIssueId }, select: { logicVersion: true } });
+      expect(stored.length).toBe(48);
+      expect(stored.every((r) => r.logicVersion === PROFILE_LOGIC_VERSION)).toBe(true);
     });
 
     it("blends live TrafficSample rows into the delay ratio", async () => {

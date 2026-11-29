@@ -19,6 +19,7 @@ import { assignBlindAuditTasks } from "@/lib/audit/blindAudit";
 import { TEXT_LIMITS } from "@/lib/validation/limits";
 import { z } from "zod";
 import crypto from "crypto";
+import { PRIORITY_CONFIG } from "@/config/priority";
 
 const actionSchema = z.object({
   action: z.enum([
@@ -81,6 +82,7 @@ export async function POST(
 
     const issue = await prisma.issue.findUnique({
       where: { id },
+      include: { agency: { select: { slaHours: true } } },
     });
 
     if (!issue) {
@@ -214,6 +216,13 @@ export async function POST(
       }
 
       const issueUpdateData: Record<string, unknown> = { ...transitionResult.issueUpdateData };
+      if (body.action === "CONFIRM") {
+        // The repair SLA is the municipality's commitment: it starts when the desk recognises the
+        // report as a real issue, not when an unverified photo was uploaded.
+        const slaHours = issue.agency?.slaHours ?? PRIORITY_CONFIG.defaultSlaHours;
+        issueUpdateData.slaDueAt = new Date(Date.now() + slaHours * 3600 * 1000);
+        issueUpdateData.slaBreached = false;
+      }
       if (body.action === "CLAIM_FIX") {
         const claimDate = new Date();
         const warrantyDate = body.warrantyUntil

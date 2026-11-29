@@ -4,6 +4,7 @@ import { deskStatusFilter } from "@/lib/desk/queueFilter";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import { DeskQueue } from "@/components/desk/DeskQueue";
+import { withReviewContext } from "@/lib/desk/reviewContext";
 import { LiveDataStatus } from "@/components/desk/LiveDataStatus";
 import { Band } from "@prisma/client";
 
@@ -109,8 +110,13 @@ export default async function DeskDashboardPage() {
     }
   }
 
+  // Reporter and AI photo-triage context for the desk's review decision.
+  const reviewed = await withReviewContext(rawIssues).catch(() =>
+    rawIssues.map((i) => ({ ...i, reporterName: null, photoFlags: [] as string[] }))
+  );
+
   // Sort by Band then Priority
-  const issues = [...rawIssues].sort((a, b) => {
+  const issues = [...reviewed].sort((a, b) => {
     const bandA = BAND_PRIORITY[a.bandOverride || a.band] || 0;
     const bandB = BAND_PRIORITY[b.bandOverride || b.band] || 0;
     if (bandB !== bandA) return bandB - bandA;

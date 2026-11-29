@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { visibleIssueWhere } from '@/lib/issues/visibility';
 
 export async function GET() {
   try {
@@ -13,7 +14,9 @@ export async function GET() {
     const efficiency = total > 0 ? Math.round((resolved / total) * 100) : 100;
 
     // Get recent 3 issues for the dashboard simulation
+    // Public endpoint: list only desk-confirmed issues.
     const recentIssues = await prisma.issue.findMany({
+      where: visibleIssueWhere(null),
       take: 3,
       orderBy: { createdAt: 'desc' },
       select: {

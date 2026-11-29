@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
 import { Status, ProfileSource } from "@prisma/client";
-import { buildPlaceProfile, PROFILE_TTL_DAYS } from "@/lib/traffic/profile";
+import { buildPlaceProfile, PROFILE_TTL_DAYS, PROFILE_LOGIC_VERSION } from "@/lib/traffic/profile";
 import {
   getDailyTomTomCallCount,
   MAX_DAILY_QUOTA,
@@ -75,6 +75,7 @@ export async function runTrafficProfileJob(
     where: {
       issueId: { in: openIssues.map((i) => i.id) },
       fetchedAt: { gte: validSince },
+      logicVersion: { gte: PROFILE_LOGIC_VERSION },
       source: { in: [ProfileSource.TOMTOM_HISTORIC, ProfileSource.LIVE_SAMPLE] },
     },
     _count: { id: true },

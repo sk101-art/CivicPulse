@@ -9,6 +9,10 @@ import { computeInputHash } from "@/lib/ai/run";
 import { formatDateTimeIST } from "@/lib/time/ist";
 import { formatAiEngineName, engineFromAiRunModel, RULES_ENGINE, UNKNOWN_ENGINE } from "@/lib/ai/engineName";
 import { loadClaimGapData } from "@/lib/issues/claimGapData";
+import { triageEvidenceSignals } from "@/lib/ai/triageSignals";
+import { PROFILE_LOGIC_VERSION } from "@/lib/traffic/profile";
+
+export const NOT_ASSESSED_ENGINE = "Not assessed";
 
 export { formatAiEngineName };
 
@@ -456,6 +460,7 @@ export async function assessIssueWithMeta(
         },
       },
       trafficProfiles: {
+        where: { logicVersion: { gte: PROFILE_LOGIC_VERSION } },
         select: { delayRatio: true, hour: true, dayType: true, source: true, fetchedAt: true },
       },
       reports: {
@@ -470,6 +475,38 @@ export async function assessIssueWithMeta(
 
   if (!issue) {
     throw new Error(`Issue not found: ${issueId}`);
+  }
+
+  // A report whose photos the AI found do not show the reported defect is not a basis for any
+  // condition, traffic or deterioration assessment: say so instead of modelling a non-issue.
+  const evidence = (issue.reports ?? []).filter((r) => r.role === "REPORT" || r.role === "CONFIRM");
+  if (
+    evidence.length > 0 &&
+    evidence.every((r) => triageEvidenceSignals(r.aiTriage).showsReportedIssue === false)
+  ) {
+    const category = String(issue.category).replace(/_/g, " ").toLowerCase();
+    const notAssessed: AssessOutput = {
+      summary: `Not assessed: AI photo triage found that the submitted photo does not show a ${category} problem.`,
+      priorityAdjustmentRecommended: 0,
+      reasoning:
+        "No traffic, weather or deterioration analysis is produced for a report whose photo does not show the reported defect.",
+      keyRisks: [],
+      suggestedAction: "Review the photo: reject the report, or ask the reporter for a clear on-site photo before confirming.",
+    };
+    const enriched = enrichAssessOutput(issue, notAssessed, NOT_ASSESSED_ENGINE, new Date(), await resolveStageEngines(issue));
+    return {
+      output: {
+        ...enriched,
+        status: "unavailable",
+        dataContext: {
+          traffic: "not used: photo does not show the reported issue",
+          deterioration: "not assessed",
+          profileSources: [],
+          profileFetchedAt: null,
+        },
+      },
+      cached: false,
+    };
   }
 
   // Missing telemetry is unknown, never a measured zero or a default score.

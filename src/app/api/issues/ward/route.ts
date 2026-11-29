@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { Category, type Prisma } from '@prisma/client';
+import { visibleIssueWhere } from '@/lib/issues/visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -128,6 +129,10 @@ export async function GET(req: Request) {
       const matchedIds = spatialMatches.map((r) => r.id);
       baseIssueWhere = matchedIds.length > 0 ? { id: { in: matchedIds } } : { id: { in: [] } };
     }
+    // Unconfirmed and rejected reports are not shown publicly (staff and their own reporters only).
+    baseIssueWhere = {
+      AND: [baseIssueWhere, visibleIssueWhere({ id: session.user.id, role: session.user.role })],
+    };
 
     // Query Category Breakdown for this specific Ward
     const categoryCountsRaw = await prisma.issue.groupBy({

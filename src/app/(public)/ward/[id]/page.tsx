@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db/prisma";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { visibleIssueWhere } from "@/lib/issues/visibility";
 import { ArrowLeft, Building2, Activity } from "lucide-react";
 
 export const revalidate = 0;
@@ -22,7 +23,8 @@ export default async function WardPublicPage({
   // Ward and its issues in parallel (links use the ward id; a ward code needs one extra query).
   const issueQuery = (wardId: string) =>
     prisma.issue.findMany({
-      where: { wardId },
+      // Public scorecard: only desk-confirmed issues, never unreviewed or rejected reports.
+      where: { wardId, ...visibleIssueWhere(null) },
       include: {
         _count: { select: { reports: true } },
       },

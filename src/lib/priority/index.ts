@@ -18,6 +18,8 @@ export interface PriorityInputs
     ConfidenceInputs {
   createdAt?: Date | null;
   forecastRainMm72h?: number;
+  /** false while the report awaits desk confirmation; undefined = not known (treated as confirmed). */
+  deskConfirmed?: boolean;
   isEventDay?: boolean;
 }
 
@@ -40,6 +42,8 @@ export interface PriorityBreakdown {
   /** True when AI photo triage found that no submitted photo shows the reported defect. */
   photoEvidenceUnverified: boolean;
   isUnverifiedCapApplied: boolean;
+  /** True when the report is still awaiting desk confirmation. */
+  awaitingConfirmation: boolean;
   missing: string[];
 }
 
@@ -139,10 +143,16 @@ export function computePriority(
     evidenceReports.length > 0 && evidenceReports.every((ev) => ev.showsReportedIssue === false);
 
   // Floor rule: if ageHours > 2 × slaHours then PI = max(PI, 60).
-  // Not applied when no photo shows the defect: an unverifiable report is not escalated by age.
+  // Escalation by age is a consequence of a missed repair commitment, so it applies only to issues
+  // the desk has confirmed and whose photos show the defect.
+  const awaitingConfirmation = inputs.deskConfirmed === false;
   const slaHours = inputs.slaHours || config.defaultSlaHours;
   let isFloorApplied = false;
-  if (!photoEvidenceUnverified && effectiveAgeHours > config.ageFloorSlaMultiplier * slaHours) {
+  if (
+    !photoEvidenceUnverified &&
+    !awaitingConfirmation &&
+    effectiveAgeHours > config.ageFloorSlaMultiplier * slaHours
+  ) {
     if (finalPi < config.ageFloorMinPi) {
       finalPi = config.ageFloorMinPi;
       isFloorApplied = true;
@@ -186,6 +196,7 @@ export function computePriority(
     isFloorApplied,
     photoEvidenceUnverified,
     isUnverifiedCapApplied,
+    awaitingConfirmation,
     missing: Array.from(new Set(allMissing)),
   };
 
@@ -201,6 +212,9 @@ export function computePriority(
 
   if (isFloorApplied) {
     details.push("SLA breached (> 2x SLA): minimum floor of 60 enforced.");
+  }
+  if (awaitingConfirmation) {
+    details.push("Awaiting desk confirmation: the overdue minimum is not applied until the report is confirmed.");
   }
   if (photoEvidenceUnverified) {
     details.push(

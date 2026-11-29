@@ -45,6 +45,14 @@ export async function POST(
       return apiError(400, "INVALID_PERSONNEL", "Selected field personnel is unavailable or inactive");
     }
 
+    // Review gate: field work starts only after the desk confirms the report is a real issue.
+    if (issue.status === Status.OPEN) {
+      return apiError(409, "NOT_CONFIRMED", "Confirm this report as a real issue before assigning field personnel.");
+    }
+    if (issue.status === Status.REJECTED) {
+      return apiError(409, "REJECTED", "This report was rejected. Reopen it before assigning field personnel.");
+    }
+
     const result = await prisma.$transaction(async (tx) => {
       // Preserve prior assignments by marking open PENDING/IN_PROGRESS ones as COMPLETED
       await tx.assignment.updateMany({
@@ -64,10 +72,8 @@ export async function POST(
         include: { personnel: true },
       });
 
-      // Only a staff-confirmed issue advances to ASSIGNED. An OPEN issue keeps its status:
-      // assigning personnel must not stand in for the desk's explicit CONFIRM decision.
+      // A CONFIRMED issue advances to ASSIGNED; issues already in work keep their status.
       const shouldAdvanceStatus = issue.status === Status.CONFIRMED;
-      const awaitingConfirmation = issue.status === Status.OPEN;
       const nextStatus = shouldAdvanceStatus ? Status.ASSIGNED : issue.status;
 
       const updatedIssue = await tx.issue.update({
@@ -98,11 +104,9 @@ export async function POST(
           action: "ASSIGN_PERSONNEL",
           fromStatus: issue.status,
           toStatus: nextStatus,
-          note:
-            (note?.trim()
-              ? `Assigned to ${personnel.name} (${personnel.role}): ${note.trim()}`
-              : `Assigned to field personnel ${personnel.name} (${personnel.role})`) +
-            (awaitingConfirmation ? " — issue still awaiting staff confirmation" : ""),
+          note: note?.trim()
+            ? `Assigned to ${personnel.name} (${personnel.role}): ${note.trim()}`
+            : `Assigned to field personnel ${personnel.name} (${personnel.role})`,
         },
       });
 

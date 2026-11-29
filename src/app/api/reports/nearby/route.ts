@@ -4,6 +4,7 @@ import { Prisma, Status, Category } from "@prisma/client";
 
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { visibleIssueWhere } from "@/lib/issues/visibility";
 
 function toNumber(value: string | null): number | null {
   if (value == null) return null;
@@ -58,6 +59,8 @@ export async function GET(req: Request) {
   const where: Prisma.IssueWhereInput = {
     lat: { gte: lat - latDelta, lte: lat + latDelta },
     lng: { gte: lng - lngDelta, lte: lng + lngDelta },
+    // Unconfirmed and rejected reports are visible only to staff and their own reporters.
+    AND: [visibleIssueWhere({ id: session.user.id, role })],
   };
 
   if (status && status !== "ALL") {

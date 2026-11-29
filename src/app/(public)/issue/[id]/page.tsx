@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { EvidenceRole } from "@prisma/client";
 import { categoryLabel, displayLocation } from "@/lib/issues/display";
 import { buildIssueTimelineAndDetails } from "@/lib/issues/timeline";
+import { canViewIssue } from "@/lib/issues/visibility";
 import { ReportDetailView } from "@/components/report/ReportDetailView";
 import { GlobalHeader } from "@/components/layout/GlobalHeader";
 
@@ -33,7 +34,8 @@ export default async function PublicIssuePage({
   ]);
   const issue = byIssue ?? byReport?.issue ?? null;
 
-  if (!issue) {
+  // Unconfirmed or rejected reports are visible only to desk staff and the citizens who filed them.
+  if (!issue || !canViewIssue(session?.user ? { id: session.user.id, role: session.user.role } : null, issue)) {
     notFound();
   }
 
@@ -60,8 +62,9 @@ export default async function PublicIssuePage({
   const status = activeAuditTask ? "IN_PROGRESS" : issue.status;
   const category = issue.category;
   const location = displayLocation(issue.address, issue.lat, issue.lng);
-  const priorityScore = issue.priority;
-  const priorityTier = priorityScore >= 70 ? "HIGH" : priorityScore >= 40 ? "MEDIUM" : "LOW";
+  // Same band the desk sees (including a desk override); no separate public thresholds.
+  const effectiveBand = issue.bandOverride || issue.band;
+  const priorityTier = effectiveBand === "CRITICAL" || effectiveBand === "HIGH" ? "HIGH" : effectiveBand === "MEDIUM" ? "MEDIUM" : "LOW";
   const primaryEvidence = issue.reports.find((r) => r.role === EvidenceRole.REPORT) ?? issue.reports[0] ?? null;
   const photoUrl = activeAuditTask
     ? primaryEvidence?.photoUrl ?? null
@@ -99,7 +102,7 @@ export default async function PublicIssuePage({
           status={status}
           statusLabel={statusLabelMap[status] || status.replace(/_/g, " ")}
           priority={priorityTier}
-          priorityLabel={priorityTier === "HIGH" ? "High Priority" : priorityTier === "MEDIUM" ? "Medium Priority" : "Low Priority"}
+          priorityLabel={effectiveBand === "CRITICAL" ? "Critical Priority" : priorityTier === "HIGH" ? "High Priority" : priorityTier === "MEDIUM" ? "Medium Priority" : "Low Priority"}
           photoUrl={photoUrl}
           reporterName={reporterName}
           agencyName={issue.agency?.name || issue.assignments[0]?.personnel?.name || "Municipal Operations Desk"}

@@ -3,7 +3,7 @@ import { withAuth } from "@/lib/api/auth";
 import { apiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/db/prisma";
 import { getFlowSegment } from "@/lib/external/tomtom";
-import { buildPlaceProfile } from "@/lib/traffic/profile";
+import { buildPlaceProfile, delayRatioToSlowerPct } from "@/lib/traffic/profile";
 import { DayType } from "@prisma/client";
 import { getHourIST, isWeekendIST, getDayTypeIST, nowIST } from "@/lib/time/ist";
 
@@ -97,7 +97,8 @@ export async function GET(
       .map((p) => ({
         hour: p.hour,
         delayRatio: p.delayRatio,
-        congestionPct: Math.min(100, Math.round(p.delayRatio * 100)),
+        // Same measure as live flow and stored samples: % slower than free flow.
+        congestionPct: delayRatioToSlowerPct(p.delayRatio),
         isCurrentHour: p.hour === currentHour && targetDayType === todayDayType,
         source: p.source,
         isEstimated: p.source === "ESTIMATED",

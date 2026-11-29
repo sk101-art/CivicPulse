@@ -15,7 +15,7 @@ interface Breakdown {
   s: number; e: number; v: number; u: number; p: number; c: number;
   seasonMultiplier: number; season?: string; rainMultiplier?: number; eventMultiplier?: number;
   rawPi: number; finalPi: number; band: string;
-  isFloorApplied?: boolean; photoEvidenceUnverified?: boolean; isUnverifiedCapApplied?: boolean;
+  isFloorApplied?: boolean; photoEvidenceUnverified?: boolean; isUnverifiedCapApplied?: boolean; awaitingConfirmation?: boolean;
   missing?: string[]; traffic?: string; congestionR?: number | null;
 }
 
@@ -156,6 +156,9 @@ function PrioritySection({ data }: { data: ConditionsData['priority'] }) {
           <b>Season and rain:</b> {b.season ?? 'season'} × rain {(b.rainMultiplier ?? 1).toFixed(2)}
           {b.eventMultiplier && b.eventMultiplier !== 1 ? ` × event ${b.eventMultiplier.toFixed(2)}` : ''} (rain raises it only for water-sensitive categories)
         </li>
+        {b.awaitingConfirmation && (
+          <li className="text-[#9A6A2E]">Provisional: the report awaits desk confirmation, so the overdue minimum is not applied and no repair SLA runs yet.</li>
+        )}
         {b.isFloorApplied && <li className="text-[#B76F60]">Open more than 2× its SLA, so the index was raised to the minimum of {PRIORITY_CONFIG.ageFloorMinPi}.</li>}
         {b.photoEvidenceUnverified && (
           <li className="text-[#B76F60]">
@@ -183,7 +186,7 @@ function SamplesChart({ samples, windowDays, nowMs }: { samples: ConditionsData[
   return (
     <figure className="space-y-1" data-testid="traffic-samples-chart">
       <figcaption className="text-[11px] text-[#65736B]">
-        Observed congestion over time · {samples.length} TomTom sample{samples.length === 1 ? '' : 's'} in {windowDays} days
+        Measured % slower than free flow · {samples.length} TomTom sample{samples.length === 1 ? '' : 's'} in {windowDays} days
         {pts.some((p) => p.isSeed) ? ' · hollow points are demo samples' : ''}
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Observed traffic congestion over time">
@@ -209,24 +212,23 @@ function SamplesChart({ samples, windowDays, nowMs }: { samples: ConditionsData[
 function ProfileChart({ data }: { data: LiveData }) {
   if (!data.profile24h.length) return <Empty>No 24-hour traffic profile is stored for this location.</Empty>;
   const W = 560, H = 110, padB = 16, padT = 6;
-  const max = Math.max(20, ...data.profile24h.map((p) => p.congestionPct));
   const bw = W / 24;
   const anyEstimated = data.profile24h.some((p) => p.isEstimated);
   return (
     <figure className="space-y-1" data-testid="traffic-profile-chart">
       <figcaption className="text-[11px] text-[#65736B]">
-        Typical congestion by hour ({data.dayType.toLowerCase()}) · {data.source === 'ESTIMATED' ? 'estimated baseline, not measured' : data.source === 'TOMTOM_HISTORIC' ? 'TomTom historic profile' : 'built from live samples'}
+        Typical % slower than free flow by hour ({data.dayType.toLowerCase()}, 0–100% scale) · {data.source === 'ESTIMATED' ? 'estimated baseline, not measured' : data.source === 'TOMTOM_HISTORIC' ? 'TomTom routing on this road, blended with samples' : 'built from live samples'}
         {anyEstimated && data.source !== 'ESTIMATED' ? ' · outlined bars are estimated hours' : ''}
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="24-hour traffic congestion profile">
         {data.profile24h.map((p) => {
-          const h = (p.congestionPct / max) * (H - padB - padT);
+          const h = (Math.min(100, p.congestionPct) / 100) * (H - padB - padT);
           const est = Boolean(p.isEstimated);
           return (
             <rect key={p.hour} x={p.hour * bw + 1.5} y={H - padB - h} width={bw - 3} height={Math.max(1, h)} rx={2}
               fill={est ? C.wash : p.isCurrentHour ? C.amber : C.teal}
               stroke={est ? C.muted : 'none'} strokeDasharray={est ? '3 2' : undefined} strokeWidth={est ? 1 : 0}>
-              <title>{`${String(p.hour).padStart(2, '0')}:00 — ${p.congestionPct}% delay${est ? ' (estimated)' : ''}`}</title>
+              <title>{`${String(p.hour).padStart(2, '0')}:00 — ${p.congestionPct}% slower than free flow${est ? ' (estimated)' : ''}`}</title>
             </rect>
           );
         })}
@@ -244,14 +246,20 @@ function RainChart({ weather, nowMs }: { weather: ConditionsData['weather']; now
     return <Empty>No stored forecast covers the next 72 hours for {place}. Rain is counted as 0 mm in the priority index until the weather job refreshes it.</Empty>;
   }
   const W = 560, H = 120, padB = 16, padT = 8;
-  const max = Math.max(2, ...weather.hours.map((h) => h.precipMm));
+  const dry = weather.totalRainMm === 0;
+  // With no rain forecast, plot the chance of rain (0–100%) instead of empty millimetre bars.
+  const value = (h: ConditionsData['weather']['hours'][number]) => (dry ? h.precipProb : h.precipMm);
+  const max = dry ? 100 : Math.max(2, ...weather.hours.map((h) => h.precipMm));
   const n = weather.hours.length;
   const bw = W / n;
   const fetchedAgeH = weather.fetchedAt ? (nowMs - new Date(weather.fetchedAt).getTime()) / 3600_000 : null;
   return (
     <figure className="space-y-1" data-testid="rain-forecast-chart">
       <figcaption className="text-[11px] text-[#65736B]">
-        Open-Meteo hourly forecast for {place} · {weather.totalRainMm} mm over the next {n} hours (axis max {max.toFixed(1)} mm)
+        Open-Meteo hourly forecast for {place} ·{' '}
+        {dry
+          ? `no rain forecast in the stored ${n} hours; bars show the chance of rain (0–100%)`
+          : `${weather.totalRainMm} mm over the stored ${n} hours (bar scale 0–${max.toFixed(1)} mm)`}
         {weather.fetchedAt && ` · fetched ${formatDateTimeIST(weather.fetchedAt)}`}
       </figcaption>
       {fetchedAgeH !== null && fetchedAgeH > 3 && (
@@ -261,9 +269,9 @@ function RainChart({ weather, nowMs }: { weather: ConditionsData['weather']; now
       )}
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="72-hour rain forecast">
         {weather.hours.map((h, i) => {
-          const bh = (h.precipMm / max) * (H - padB - padT);
+          const bh = (value(h) / max) * (H - padB - padT);
           return (
-            <rect key={h.hour} x={i * bw + 0.5} y={H - padB - bh} width={Math.max(1, bw - 1)} height={Math.max(h.precipMm > 0 ? 1 : 0, bh)} fill={C.teal}>
+            <rect key={h.hour} x={i * bw + 0.5} y={H - padB - bh} width={Math.max(1, bw - 1)} height={Math.max(value(h) > 0 ? 1 : 0, bh)} fill={dry ? C.tealSoft : C.teal}>
               <title>{`${formatDateTimeIST(h.hour)} — ${h.precipMm} mm, ${Math.round(h.precipProb)}% chance, ${h.tempC}°C`}</title>
             </rect>
           );
