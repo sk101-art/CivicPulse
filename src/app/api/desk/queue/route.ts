@@ -30,7 +30,15 @@ export async function GET(req: Request) {
 
     const where: Prisma.IssueWhereInput = {};
 
-    const statusFilter = deskStatusFilter(statusParam, searchParams.get("includeClosed") === "true");
+    // A search for a specific issue ID (e.g. "CP-1086" or a raw id) must also find closed issues
+    // (rejected / verified fixed), which the default queue view hides.
+    const trimmedSearch = searchParam?.trim() ?? "";
+    const displayDigits = trimmedSearch.match(/^CP-?(\d{4})$/i)?.[1] ?? null;
+    const isIdSearch = Boolean(displayDigits) || /^CP-\d{4}-/i.test(trimmedSearch) || /^c[a-z0-9]{20,}$/i.test(trimmedSearch);
+    const statusFilter = deskStatusFilter(
+      statusParam,
+      searchParams.get("includeClosed") === "true" || (isIdSearch && (!statusParam || statusParam === "ALL"))
+    );
     if (statusFilter) {
       where.status = statusFilter;
     }
@@ -64,7 +72,16 @@ export async function GET(req: Request) {
     if (searchParam && searchParam.trim()) {
       const rawSearch = searchParam.trim();
       const strippedCp = rawSearch.replace(/^CP-/i, "");
+      // Displayed IDs "CP-1234" are the last four digits of an internal id (formatDisplayId in the
+      // drawer), which are usually not contiguous in the id itself, so match on the digits.
+      const displayMatches = displayDigits
+        ? await prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM "Issue"
+            WHERE regexp_replace(id, '[^0-9]', '', 'g') LIKE ${"%" + displayDigits}
+            LIMIT 50`
+        : [];
       where.OR = [
+        ...(displayMatches.length > 0 ? [{ id: { in: displayMatches.map((r) => r.id) } }] : []),
         { id: { contains: rawSearch, mode: "insensitive" } },
         ...(strippedCp && strippedCp !== rawSearch
           ? [{ id: { contains: strippedCp, mode: "insensitive" as const } }]
