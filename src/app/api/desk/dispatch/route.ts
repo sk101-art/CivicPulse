@@ -29,6 +29,27 @@ const dispatchSchema = z.object({
   totalDistanceM: z.number().nonnegative().optional().nullable(),
   totalDurationS: z.number().nonnegative().optional().nullable(),
   routeSource: z.enum(["TOMTOM_ROAD", "STRAIGHT_LINE_FALLBACK"]).optional(),
+  /** The planned schedule shown to the desk, kept with the dispatch record for history and handoff. */
+  plan: z
+    .object({
+      travelMode: z.enum(["car", "motorcycle"]),
+      returnToStart: z.boolean(),
+      orderedBy: z.enum(["TOMTOM_BEST_ORDER", "STRAIGHT_LINE_HEURISTIC", "MANUAL"]),
+      departAt: z.string().max(40),
+      finishAt: z.string().max(40).nullable(),
+      stops: z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            sequence: z.number().int().min(1),
+            arriveAt: z.string().max(40).nullable(),
+            leaveAt: z.string().max(40).nullable(),
+          })
+        )
+        .max(40),
+      navigationLinks: z.array(z.string().url().max(4000)).max(10),
+    })
+    .optional(),
 });
 
 /**
@@ -78,6 +99,7 @@ export async function POST(req: Request) {
       totalDistanceM,
       totalDurationS,
       routeSource,
+      plan,
     } = parsed.data;
 
     // Deduplicate while preserving stop order
@@ -185,6 +207,7 @@ export async function POST(req: Request) {
             totalDistanceM: totalDistanceM ?? null,
             totalDurationS: totalDurationS ?? null,
             routeSource: routeSource ?? "STRAIGHT_LINE_FALLBACK",
+            ...(plan ? { plan } : {}),
             confirmedAt: now.toISOString(),
             confirmedBy: auth.user.email || auth.user.id,
           },

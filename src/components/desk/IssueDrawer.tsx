@@ -23,6 +23,7 @@ import { formatDateTimeIST, formatDateIST } from '@/lib/time/ist';
 import type { RepairWindowResult } from '@/lib/traffic/repairWindow';
 import { notifyIssueUpdated } from '@/lib/map/statusPresentation';
 import { IssueConditionsPanel } from '@/components/desk/IssueConditionsPanel';
+import { formatDisplayId } from '@/lib/issues/displayId';
 
 interface ActionLogEntry {
   id: string;
@@ -179,14 +180,6 @@ export function formatEvidenceCount(issue: { _count?: { reports?: number }; repo
   return count === 1 ? '1 evidence report' : `${count} evidence reports`;
 }
 
-function formatDisplayId(id: string): string {
-  if (id.startsWith('CP-')) return id;
-  const digits = id.replace(/\D/g, '');
-  if (digits.length >= 4) {
-    return `CP-${digits.slice(-4)}`;
-  }
-  return `CP-${id.slice(0, 6).toUpperCase()}`;
-}
 
 /** Audit-log titles. "CONFIRMED" is the legacy name for a merged citizen duplicate (no status change). */
 const HISTORY_LABELS: Record<string, string> = {

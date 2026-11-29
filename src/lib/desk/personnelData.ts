@@ -95,8 +95,11 @@ export function enrichPersonnelRecord(p: {
       slaBreached: a.issue.slaBreached,
     };
 
+    // An assignment on a report that is back awaiting desk review (OPEN) is not active field work.
     const isCompletedAssignment =
-      a.status === AssignmentStatus.COMPLETED || TERMINAL_ISSUE_STATUSES.has(a.issue.status);
+      a.status === AssignmentStatus.COMPLETED ||
+      TERMINAL_ISSUE_STATUSES.has(a.issue.status) ||
+      a.issue.status === Status.OPEN;
 
     if (isCompletedAssignment) {
       historicalList.push(item);

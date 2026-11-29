@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import type { EnrichedPersonnel } from '@/lib/desk/personnelData';
 import { subscribeIssueUpdates, notifyIssueUpdated } from '@/lib/map/statusPresentation';
 import { formatDateIST } from '@/lib/time/ist';
+import { formatDisplayId } from '@/lib/issues/displayId';
 
 export type Personnel = EnrichedPersonnel;
 
@@ -33,7 +34,9 @@ const ROLE_OPTIONS = [
   'Field Officer',
 ];
 
-function formatShortId(id: string): string {
+const formatShortId = formatDisplayId;
+
+function formatPersonnelId(id: string): string {
   if (id.startsWith('CP-') || id.startsWith('FP-')) return id;
   return id.slice(-6).toUpperCase();
 }
@@ -486,7 +489,7 @@ export function PersonnelManager({ initialPersonnels }: PersonnelManagerProps) {
                           <div>
                             <div>{p.name}</div>
                             <div className="text-[10px] font-mono text-[#65736B]">
-                              ID: {formatShortId(p.id)}
+                              ID: {formatPersonnelId(p.id)}
                             </div>
                           </div>
                         </div>
