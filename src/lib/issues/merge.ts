@@ -121,7 +121,8 @@ export async function ingestReportWithSpatialMerge(
         data: {
           issueId: existingIssue.id,
           actorId: userId,
-          action: "CONFIRMED",
+          // A citizen duplicate adds evidence; it is not a desk confirmation and changes no status.
+          action: "DUPLICATE_MERGED",
           reportId: report.id,
           note: `Merged duplicate report within ${Math.round(duplicateMatch.distance_m)}m`,
         },

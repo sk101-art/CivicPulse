@@ -71,7 +71,7 @@ describe("Page 4 — Route Optimizer & Dispatch Integration", () => {
       active: true,
     } as never);
     vi.spyOn(prisma.issue, "findMany").mockResolvedValue([
-      { id: "iss-1", status: Status.OPEN },
+      { id: "iss-1", status: Status.CONFIRMED },
       { id: "iss-2", status: Status.IN_PROGRESS },
     ] as never);
 
@@ -110,7 +110,7 @@ describe("Page 4 — Route Optimizer & Dispatch Integration", () => {
     expect(json.dispatchedIds).toEqual(["iss-1", "iss-2"]);
     expect(updateMany).toHaveBeenCalledTimes(2);
     expect(createAssign).toHaveBeenCalledTimes(2);
-    expect(updateIssue).toHaveBeenCalledTimes(1); // Only OPEN advances to ASSIGNED; IN_PROGRESS stays IN_PROGRESS
+    expect(updateIssue).toHaveBeenCalledTimes(1); // Only CONFIRMED advances to ASSIGNED; IN_PROGRESS stays IN_PROGRESS
     expect(createLog).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({

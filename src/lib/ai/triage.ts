@@ -270,7 +270,8 @@ Examine the attached photo:
     }
 
     // 4. Size class feeds S only when the reporter left it empty
-    let shouldRecomputePriority = false;
+    // Photo flags change evidence confidence, so the index must be recomputed.
+    let shouldRecomputePriority = isUnknownMismatch || isIndoor || recaptureSuspected;
     if (!report.issue.sizeClass && triageData.size_class !== "unknown") {
       issueUpdates.sizeClass = triageData.size_class;
       shouldRecomputePriority = true;

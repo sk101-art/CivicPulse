@@ -25,7 +25,7 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
     }
   });
 
-  it("assigns personnel to an issue, creates Assignment + ActionLog, and advances OPEN -> ASSIGNED", async () => {
+  it("assigns personnel to an OPEN issue without confirming it on the desk's behalf", async () => {
     const authUser = await prisma.user.findFirst({ where: { role: Role.AUTHORITY } });
     if (!authUser) throw new Error("Seed authority user required");
     authorityUserId = authUser.id;
@@ -69,7 +69,7 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
     const data = await res.json();
     expect(data.success).toBe(true);
     expect(data.assignment.personnelId).toBe(personnel.id);
-    expect(data.issue.status).toBe(Status.ASSIGNED);
+    expect(data.issue.status).toBe(Status.OPEN);
 
     const dbAssignment = await prisma.assignment.findFirst({
       where: { issueId: issue.id, status: AssignmentStatus.PENDING },
@@ -80,6 +80,8 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
       where: { issueId: issue.id, action: "ASSIGN_PERSONNEL" },
     });
     expect(log?.note).toContain("Test Field Officer");
+    expect(log?.toStatus).toBe(Status.OPEN);
+    expect(log?.note).toContain("awaiting staff confirmation");
   });
 
   it("batch dispatches multiple issues to a personnel via /api/desk/dispatch", async () => {
@@ -140,7 +142,8 @@ describe("Field Personnel Assignment & Route Dispatch APIs", () => {
 
     const updatedA = await prisma.issue.findUnique({ where: { id: issueA.id } });
     const updatedB = await prisma.issue.findUnique({ where: { id: issueB.id } });
-    expect(updatedA?.status).toBe(Status.ASSIGNED);
+    // OPEN stays OPEN until the desk confirms it; CONFIRMED advances to ASSIGNED.
+    expect(updatedA?.status).toBe(Status.OPEN);
     expect(updatedB?.status).toBe(Status.ASSIGNED);
   });
 });

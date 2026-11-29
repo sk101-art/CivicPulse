@@ -133,8 +133,8 @@ export async function POST(req: Request) {
           },
         });
 
-        const shouldAdvance =
-          issue.status === Status.OPEN || issue.status === Status.CONFIRMED;
+        // Only staff-confirmed issues advance; OPEN issues stay OPEN until the desk confirms them.
+        const shouldAdvance = issue.status === Status.CONFIRMED;
         const nextStatus = shouldAdvance ? Status.ASSIGNED : issue.status;
 
         if (shouldAdvance) {
@@ -151,7 +151,9 @@ export async function POST(req: Request) {
             action: "ASSIGN_PERSONNEL",
             fromStatus: issue.status,
             toStatus: nextStatus,
-            note: `Route dispatch (Stop #${idx + 1} of ${orderedIds.length}) assigned to ${personnel.name} (${personnel.role})`,
+            note:
+              `Route dispatch (Stop #${idx + 1} of ${orderedIds.length}) assigned to ${personnel.name} (${personnel.role})` +
+              (issue.status === Status.OPEN ? " — issue still awaiting staff confirmation" : ""),
           },
         });
 

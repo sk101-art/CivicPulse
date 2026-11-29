@@ -1,6 +1,8 @@
 import { formatDateTimeIST } from "@/lib/time/ist";
 import { EvidenceRole, Status } from "@prisma/client";
 
+export const TIME_NOT_RECORDED = "Time not recorded";
+
 export interface TimelineStepItem {
   title: string;
   timestamp: string;
@@ -36,6 +38,7 @@ interface BuildInputIssue {
   }>;
   reports?: Array<{
     id: string;
+    userId?: string;
     role: EvidenceRole | string;
     note?: string | null;
     photoSha256?: string | null;
@@ -108,12 +111,14 @@ export function buildIssueTimelineAndDetails(
   const isAssignedOrBeyond =
     issue.status !== "OPEN" || Boolean(issue.agency) || Boolean(assignment) || Boolean(assignAction);
 
+  // Stage times come only from recorded events. issue.updatedAt is not an event time: it changes
+  // whenever any field is rewritten (for example the hourly priority recompute).
   const assignTime = assignAction
     ? formatDateTimeIST(assignAction.createdAt)
     : assignment
       ? formatDateTimeIST(assignment.createdAt)
       : isAssignedOrBeyond
-        ? formatDateTimeIST(issue.updatedAt || issue.createdAt)
+        ? TIME_NOT_RECORDED
         : "Pending";
 
   const assignedTarget =
@@ -131,13 +136,11 @@ export function buildIssueTimelineAndDetails(
 
   const isInProgress = issue.status === "IN_PROGRESS";
 
+  const claimTime = claimAction?.createdAt || claimReport?.createdAt;
   const repairTime = isClaimedOrBeyond
-    ? formatDateTimeIST(
-        claimAction?.createdAt ||
-          claimReport?.createdAt ||
-          issue.updatedAt ||
-          issue.createdAt
-      )
+    ? claimTime
+      ? formatDateTimeIST(claimTime)
+      : TIME_NOT_RECORDED
     : isInProgress
       ? startWorkAction
         ? formatDateTimeIST(startWorkAction.createdAt)
@@ -168,27 +171,21 @@ export function buildIssueTimelineAndDetails(
   if (issue.status === "VERIFIED_FIXED") {
     verificationStep = {
       title: "Verified Fixed",
-      timestamp: formatDateTimeIST(
-        verifyAction?.createdAt || issue.updatedAt || issue.createdAt
-      ),
+      timestamp: verifyAction ? formatDateTimeIST(verifyAction.createdAt) : TIME_NOT_RECORDED,
       subtitle: "Repair independently verified by citizen audit",
       status: "completed",
     };
   } else if (issue.status === "DISPUTED") {
     verificationStep = {
       title: "Repair Disputed",
-      timestamp: formatDateTimeIST(
-        disputeAction?.createdAt || issue.updatedAt || issue.createdAt
-      ),
+      timestamp: disputeAction ? formatDateTimeIST(disputeAction.createdAt) : TIME_NOT_RECORDED,
       subtitle: "Community ground-truth audit disputed claimed repair",
       status: "disputed",
     };
   } else if (issue.status === "REJECTED") {
     verificationStep = {
       title: "Issue Rejected",
-      timestamp: formatDateTimeIST(
-        rejectAction?.createdAt || issue.updatedAt || issue.createdAt
-      ),
+      timestamp: rejectAction ? formatDateTimeIST(rejectAction.createdAt) : TIME_NOT_RECORDED,
       subtitle: rejectAction?.note || "Closed by municipal operations desk",
       status: "disputed",
     };
@@ -232,10 +229,17 @@ export function buildIssueTimelineAndDetails(
     verificationStep,
   ];
 
+  // Citizens act through their own evidence submissions; everyone else here is desk staff.
+  const citizenIds = new Set(
+    reports
+      .filter((r) => r.userId && ["REPORT", "CONFIRM", "VERIFY"].includes(String(r.role)))
+      .map((r) => r.userId as string)
+  );
   const auditLogs: AuditLogItem[] = actions.map((a) => ({
     id: a.id,
     action: a.action,
-    actorName: a.actorId === "system" ? "System" : "Municipal Desk",
+    actorName:
+      a.actorId === "system" ? "System" : citizenIds.has(a.actorId) ? "Citizen" : "Municipal Desk",
     note: a.note,
     createdAt: formatDateTimeIST(a.createdAt),
   }));

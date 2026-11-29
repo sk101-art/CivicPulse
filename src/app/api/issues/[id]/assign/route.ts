@@ -64,8 +64,10 @@ export async function POST(
         include: { personnel: true },
       });
 
-      const shouldAdvanceStatus =
-        issue.status === Status.OPEN || issue.status === Status.CONFIRMED;
+      // Only a staff-confirmed issue advances to ASSIGNED. An OPEN issue keeps its status:
+      // assigning personnel must not stand in for the desk's explicit CONFIRM decision.
+      const shouldAdvanceStatus = issue.status === Status.CONFIRMED;
+      const awaitingConfirmation = issue.status === Status.OPEN;
       const nextStatus = shouldAdvanceStatus ? Status.ASSIGNED : issue.status;
 
       const updatedIssue = await tx.issue.update({
@@ -96,9 +98,11 @@ export async function POST(
           action: "ASSIGN_PERSONNEL",
           fromStatus: issue.status,
           toStatus: nextStatus,
-          note: note?.trim()
-            ? `Assigned to ${personnel.name} (${personnel.role}): ${note.trim()}`
-            : `Assigned to field personnel ${personnel.name} (${personnel.role})`,
+          note:
+            (note?.trim()
+              ? `Assigned to ${personnel.name} (${personnel.role}): ${note.trim()}`
+              : `Assigned to field personnel ${personnel.name} (${personnel.role})`) +
+            (awaitingConfirmation ? " — issue still awaiting staff confirmation" : ""),
         },
       });
 

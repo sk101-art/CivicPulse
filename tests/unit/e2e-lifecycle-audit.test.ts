@@ -283,7 +283,17 @@ describe("Complete End-to-End Integration Audit (Test Schema)", () => {
     const queueJson = await resQueue.json();
     expect(queueJson.issues.some((i: { id: string }) => i.id === issueId)).toBe(true);
 
-    // 4. Assign Personnel 1, then Reassign to Personnel 2
+    // 4. Staff confirm the report explicitly, then assign Personnel 1 and reassign to Personnel 2
+    const resConfirm1 = await postAction(
+      new Request(`http://localhost:3000/api/issues/${issueId}/actions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "CONFIRM" }),
+      }),
+      { params: Promise.resolve({ id: issueId }) }
+    );
+    expect(resConfirm1.status).toBe(200);
+
     const resAssign1 = await postAssign(
       new Request(`http://localhost:3000/api/issues/${issueId}/assign`, {
         method: "POST",

@@ -405,6 +405,13 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
         update: {},
       });
 
+      vi.spyOn(tomtomModule, "getFlowSegment").mockResolvedValue({
+        currentSpeed: 18,
+        freeFlowSpeed: 36,
+        confidence: 0.82,
+        frc: "FRC3",
+      });
+
       const res = await getTrafficLive(
         new Request(`http://localhost:3000/api/issues/${issueId}/traffic-live`),
         { params: Promise.resolve({ id: issueId }) }
@@ -413,9 +420,13 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
 
       const json = await res.json();
       expect(json.live).toBeDefined();
-      expect(typeof json.live.currentSpeed).toBe("number");
-      expect(typeof json.live.freeFlowSpeed).toBe("number");
+      expect(json.live.available).toBe(true);
+      expect(json.live.currentSpeed).toBe(18);
+      expect(json.live.freeFlowSpeed).toBe(36);
+      expect(json.live.slowerPct).toBe(50);
+      expect(json.live.confidence).toBe(0.82);
       expect(json.live.summary).toContain("Live:");
+      expect(json.live.summary).not.toMatch(/updated just now/);
       expect(json.profile24h).toBeDefined();
       expect(json.profile24h.length).toBe(24);
 
@@ -423,6 +434,33 @@ describe("Phase 1: Real Per-Place Traffic Profile & Live Traffic Flow", () => {
         (p: { isCurrentHour: boolean }) => p.isCurrentHour
       );
       expect(currentHourSlot).toBeDefined();
+    });
+
+    it("reports live flow as unavailable instead of inventing speeds when TomTom has no answer", async () => {
+      vi.spyOn(authModule, "withAuth").mockResolvedValue({
+        user: { id: "test-user", email: "citizen@example.com", role: "CITIZEN" },
+        error: null,
+      });
+      const issueId = "test-issue-traffic-live-200";
+      await prisma.issue.upsert({
+        where: { id: issueId },
+        create: { id: issueId, category: "POTHOLES", lat: 12.9575, lng: 77.7011, slaDueAt: new Date(), isSeed: true },
+        update: {},
+      });
+      vi.spyOn(tomtomModule, "getFlowSegment").mockResolvedValue(null);
+
+      const res = await getTrafficLive(
+        new Request(`http://localhost:3000/api/issues/${issueId}/traffic-live`),
+        { params: Promise.resolve({ id: issueId }) }
+      );
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.live.available).toBe(false);
+      expect(json.live.currentSpeed).toBeNull();
+      expect(json.live.freeFlowSpeed).toBeNull();
+      expect(json.live.slowerPct).toBeNull();
+      expect(json.live.confidence).toBeNull();
+      expect(json.live.summary).toMatch(/unavailable/i);
     });
   });
 });

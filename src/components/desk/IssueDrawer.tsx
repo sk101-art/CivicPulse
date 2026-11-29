@@ -22,6 +22,7 @@ import { formatPriority } from '@/lib/priority';
 import { formatDateTimeIST, formatDateIST } from '@/lib/time/ist';
 import type { RepairWindowResult } from '@/lib/traffic/repairWindow';
 import { notifyIssueUpdated } from '@/lib/map/statusPresentation';
+import { IssueConditionsPanel } from '@/components/desk/IssueConditionsPanel';
 
 interface ActionLogEntry {
   id: string;
@@ -160,6 +161,7 @@ type DrawerTab =
   | 'Assignment'
   | 'SLA'
   | 'AI Analysis'
+  | 'Priority & Conditions'
   | 'Action History';
 
 const subscribeToPortalRoot = () => () => {};
@@ -179,6 +181,28 @@ function formatDisplayId(id: string): string {
     return `CP-${digits.slice(-4)}`;
   }
   return `CP-${id.slice(0, 6).toUpperCase()}`;
+}
+
+/** Audit-log titles. "CONFIRMED" is the legacy name for a merged citizen duplicate (no status change). */
+const HISTORY_LABELS: Record<string, string> = {
+  CONFIRM: 'Confirmed by desk',
+  CONFIRMED: 'Duplicate report merged',
+  DUPLICATE_MERGED: 'Duplicate report merged',
+  CREATED: 'Reported',
+  START_WORK: 'Work started',
+  CLAIM_FIX: 'Repair claimed',
+  ASSIGN_PERSONNEL: 'Personnel assigned',
+  SYSTEM_SLA: 'SLA deadline missed',
+};
+
+function historyTitle(log: ActionLogEntry): string {
+  return HISTORY_LABELS[log.action] || log.action.replace(/_/g, ' ');
+}
+
+function statusChange(log: ActionLogEntry): string | null {
+  if (!log.toStatus || log.fromStatus === log.toStatus) return null;
+  const fmt = (s: string) => s.replace(/_/g, ' ');
+  return log.fromStatus ? `${fmt(log.fromStatus)} → ${fmt(log.toStatus)}` : `Status: ${fmt(log.toStatus)}`;
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -229,6 +253,9 @@ export function IssueDrawer({
   const [capturedFixEvidence, setCapturedFixEvidence] = useState<CapturedEvidence | null>(null);
   const [showFixCamera, setShowFixCamera] = useState<boolean>(false);
   const [claimConfirmStep, setClaimConfirmStep] = useState<boolean>(false);
+  // Status changes with no form (Confirm, Start Work) need an explicit second click.
+  const [pendingQuick, setPendingQuick] = useState<{ action: IssueAction; issueId: string } | null>(null);
+  const pendingQuickAction = pendingQuick && pendingQuick.issueId === issue?.id ? pendingQuick.action : null;
   const [contractorName, setContractorName] = useState(issue?.contractorName || '');
   const [tenderId, setTenderId] = useState(issue?.tenderId || '');
   const [liabilityClauseRef, setLiabilityClauseRef] = useState(issue?.liabilityClauseRef || '');
@@ -403,9 +430,10 @@ export function IssueDrawer({
     setActionSuccess(null);
     setClaimConfirmStep(false);
     if (action === 'CONFIRM' || action === 'START_WORK') {
-      executeAction(action);
+      setPendingQuick({ action, issueId: issue.id });
       return;
     }
+    setPendingQuick(null);
     if (action === 'ASSIGN_AGENCY' || action === 'REASSIGN_AGENCY') {
       const fallbackAgency = agencies.find((a) => a.id !== issue.agencyId)?.id || agencies[0]?.id || '';
       setSelectedAgencyId(action === 'REASSIGN_AGENCY' ? fallbackAgency : (issue.agencyId || fallbackAgency));
@@ -560,6 +588,7 @@ export function IssueDrawer({
     'Assignment',
     'SLA',
     'AI Analysis',
+    'Priority & Conditions',
     'Action History',
   ];
 
@@ -1219,6 +1248,9 @@ export function IssueDrawer({
               </div>
             )}
 
+            {/* TAB: Priority & Conditions — score breakdown, traffic and rain the index is computed from */}
+            {activeTab === 'Priority & Conditions' && <IssueConditionsPanel issueId={issue.id} />}
+
             {/* TAB: AI Analysis (Real API call) */}
             {activeTab === 'AI Analysis' && (
               <div className="bg-[#FFFFFF] rounded-2xl p-5 border border-[#DDDCD3] space-y-3 text-xs animate-in fade-in duration-150">
@@ -1302,9 +1334,14 @@ export function IssueDrawer({
                       <div key={log.id} className="p-3 bg-[#E9ECE6] rounded-xl flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <span className="font-semibold text-[#293732] block">
-                            {log.action.replace(/_/g, ' ')}
+                            {historyTitle(log)}
                           </span>
                           <span className="text-[#65736B] text-[11px]">by {log.actorName}</span>
+                          {statusChange(log) && (
+                            <span data-testid="history-status-change" className="block text-[11px] font-mono text-[#355858]">
+                              {statusChange(log)}
+                            </span>
+                          )}
                           {log.note && (
                             <p className="text-[#293732] italic text-[11px] mt-0.5">&quot;{log.note}&quot;</p>
                           )}
@@ -1322,6 +1359,42 @@ export function IssueDrawer({
         </div>
 
         {/* Drawer Bottom Action Bar (State-Machine Driven!) */}
+        {pendingQuickAction && (
+          <div
+            data-testid="quick-action-confirm"
+            role="alertdialog"
+            aria-label={`Confirm ${ACTION_LABELS[pendingQuickAction] || pendingQuickAction}`}
+            className="px-6 py-3 border-t border-[#DDDCD3] bg-[#FAF9F5] flex flex-wrap items-center justify-between gap-2 text-xs text-[#293732]"
+          >
+            <span>
+              {pendingQuickAction === 'CONFIRM'
+                ? 'Mark this issue as confirmed by the desk? This is recorded in the audit log under your account.'
+                : 'Mark field work as started? This is recorded in the audit log under your account.'}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingQuick(null)}
+                className="px-3 py-1.5 rounded-lg border border-[#DDDCD3] bg-white hover:bg-[#F3F2EB] font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="quick-action-confirm-yes"
+                disabled={isPending}
+                onClick={() => {
+                  const action = pendingQuickAction;
+                  setPendingQuick(null);
+                  executeAction(action);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#355858] hover:bg-[#293732] text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Yes, {(ACTION_LABELS[pendingQuickAction] || pendingQuickAction).toLowerCase()}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="p-4 px-6 border-t border-[#DDDCD3] bg-[#FFFFFF] shadow-[0_-4px_12px_rgba(0,0,0,0.03)] flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"

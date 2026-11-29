@@ -20,6 +20,12 @@ export const PRIORITY_CONFIG = {
   defaultSlaHours: 72,
   ageFloorSlaMultiplier: 2,
   ageFloorMinPi: 60,
+  /**
+   * When AI photo triage says none of the submitted photos shows the reported defect, the issue
+   * is not escalated by the age floor and its index is held below the HIGH band until staff
+   * review the evidence (staff can still override the band with a written note).
+   */
+  unverifiedPhotoMaxPi: 49,
 
   severity: {
     base: {
