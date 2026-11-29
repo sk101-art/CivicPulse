@@ -657,6 +657,11 @@ export function IssueDrawer({
               >
                 {awaitingReview ? 'Provisional · ' : ''}{effectiveBand} Priority
               </span>
+              {isRejected && (
+                <span data-testid="rejected-chip" className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-[#FCEBE6] text-[#B76F60] border border-[#F5C7BD]">
+                  Rejected
+                </span>
+              )}
               {awaitingReview && (
                 <span data-testid="awaiting-review-chip" className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-[#FBF1E3] text-[#9A6A2E] border border-[#EED9B8]">
                   Awaiting review
