@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { checkCrewArrival } from "@/lib/crew/arrival";
 import { loadCrewJobContext } from "@/lib/crew/server";
 import { InvalidStateTransitionError, transition } from "@/lib/issues/stateMachine";
+import { emitIssueEvent } from "@/lib/notifications/emit";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +70,15 @@ export async function POST(
     throw err;
   }
 
-  const log = await prisma.actionLog.create({ data: result.actionLogData });
+  const log = await prisma.$transaction(async (tx) => {
+    const created = await tx.actionLog.create({ data: result.actionLogData });
+    await emitIssueEvent(tx, {
+      issueId: ctx.issue.id,
+      kind: "CREW_ARRIVED",
+      category: ctx.issue.category,
+    });
+    return created;
+  });
 
   return NextResponse.json({
     ok: true,

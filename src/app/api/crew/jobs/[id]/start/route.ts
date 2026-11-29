@@ -5,6 +5,7 @@ import { apiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/prisma";
 import { loadCrewJobContext } from "@/lib/crew/server";
 import { InvalidStateTransitionError, transition } from "@/lib/issues/stateMachine";
+import { emitIssueEvent } from "@/lib/notifications/emit";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,11 @@ export async function POST(
     await tx.assignment.update({
       where: { id: ctx.activeAssignment.id },
       data: { status: AssignmentStatus.IN_PROGRESS },
+    });
+    await emitIssueEvent(tx, {
+      issueId: ctx.issue.id,
+      kind: "IN_PROGRESS",
+      category: ctx.issue.category,
     });
   });
 

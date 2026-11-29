@@ -164,7 +164,7 @@ export function NotificationCenter({ className = '' }: NotificationCenterProps) 
     };
   }, [isOpen]);
 
-  const unreadCount = notifications.filter((n) => !readIds.has(n.id)).length;
+  const unreadCount = notifications.filter((n) => !n.read && !readIds.has(n.id)).length;
   const hasUnread = unreadCount > 0;
 
   const markAsRead = (id: string, e?: React.MouseEvent) => {
@@ -172,12 +172,24 @@ export function NotificationCenter({ className = '' }: NotificationCenterProps) 
     const updated = new Set(readIds);
     updated.add(id);
     saveReadIds(updated);
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    void fetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    }).catch(() => {});
   };
 
   const markAllAsRead = () => {
     const updated = new Set(readIds);
     notifications.forEach((n) => updated.add(n.id));
     saveReadIds(updated);
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    void fetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markAllRead: true }),
+    }).catch(() => {});
   };
 
   const handleNotificationClick = (item: AppNotificationItem) => {
@@ -317,7 +329,7 @@ export function NotificationCenter({ className = '' }: NotificationCenterProps) 
             {!error && notifications.length > 0 && (
               <div className="divide-y divide-[#DDDCD3]/50">
                 {notifications.map((item) => {
-                  const isRead = readIds.has(item.id);
+                  const isRead = Boolean(item.read) || readIds.has(item.id);
                   return (
                     <div
                       key={item.id}

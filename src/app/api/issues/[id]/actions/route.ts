@@ -16,6 +16,8 @@ import { MAX_GPS_ACCURACY_METERS } from "@/lib/evidence/locationLimits";
 import { NextResponse } from "next/server";
 import { Role, EvidenceRole, AuditKind, AuditTaskStatus, AssignmentStatus } from "@prisma/client";
 import { assignBlindAuditTasks } from "@/lib/audit/blindAudit";
+import { emitIssueEvent } from "@/lib/notifications/emit";
+import { type NotificationEventKind } from "@/lib/notifications/templates";
 import { TEXT_LIMITS } from "@/lib/validation/limits";
 import { z } from "zod";
 import crypto from "crypto";
@@ -284,6 +286,25 @@ export async function POST(
       const log = await tx.actionLog.create({
         data: { ...transitionResult.actionLogData, ...(reportId ? { reportId } : {}) },
       });
+
+      const eventKindMap: Partial<Record<IssueAction, NotificationEventKind>> = {
+        CONFIRM: "CONFIRMED",
+        ASSIGN_AGENCY: "ASSIGNED",
+        REASSIGN_AGENCY: "ASSIGNED",
+        START_WORK: "IN_PROGRESS",
+        REJECT: "REJECTED",
+        CLAIM_FIX: "CLAIMED_FIXED",
+        REOPEN_IN_WARRANTY: "REOPENED_IN_WARRANTY",
+      };
+      const eventKind = eventKindMap[body.action as IssueAction];
+      if (eventKind) {
+        await emitIssueEvent(tx, {
+          issueId: issue.id,
+          kind: eventKind,
+          category: issue.category,
+          reason: body.note,
+        });
+      }
 
       return { updatedIssue: updated, createdLog: log, claimReportId: reportId };
     });

@@ -12,6 +12,7 @@ import { verifyEvidence } from "@/lib/evidence/verify";
 import { type EvidencePayload } from "@/lib/evidence/sign";
 import { uploadEvidencePhoto } from "@/lib/external/storage";
 import { InvalidStateTransitionError, transition } from "@/lib/issues/stateMachine";
+import { emitIssueEvent } from "@/lib/notifications/emit";
 
 export const dynamic = "force-dynamic";
 
@@ -163,6 +164,13 @@ export async function POST(
     await tx.assignment.update({
       where: { id: ctx.activeAssignment.id },
       data: { status: AssignmentStatus.COMPLETED, completedAt: now },
+    });
+
+    await emitIssueEvent(tx, {
+      issueId: ctx.issue.id,
+      kind: "CLAIMED_FIXED",
+      category: ctx.issue.category,
+      now,
     });
   });
 

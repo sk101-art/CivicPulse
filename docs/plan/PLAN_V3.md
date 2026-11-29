@@ -67,8 +67,8 @@ At a gate: run the full check (`npm run lint && npm run typecheck && npm test &&
 | 1 | Crew can log in and see only their jobs | G02, G03 | e2e `crew-flow.spec.ts` [DONE] |
 | 2 | Arrival checked against issue GPS | G03 | unit `crew-arrival.test.ts` [DONE] |
 | 3 | Claim fixed needs a signed on-site after-photo | G03 | unit + e2e [DONE] |
-| 4 | Citizen notified on every status change | G04 | unit `notification-events.test.ts` |
-| 5 | Reporter asked to verify a claimed fix | G04 | unit |
+| 4 | Citizen notified on every status change | G04 | unit `notification-events.test.ts` [DONE] |
+| 5 | Reporter asked to verify a claimed fix | G04 | unit [DONE] |
 | 6 | Web push and email delivery; WhatsApp behind a flag | G05 | contract tests with fixtures |
 | 7 | SLA breach escalates L1 → L2 → L3, logged publicly | G06 | unit `escalation.test.ts` |
 | 8 | Public scorecard by agency and contractor | G07 | unit + page test |

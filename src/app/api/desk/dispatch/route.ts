@@ -4,6 +4,7 @@ import { PLANNED_VISIT_PREFIX } from "@/lib/issues/timeline";
 import { parseJson } from "@/lib/api/validate";
 import { apiError, formatSafeApiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/db/prisma";
+import { emitIssueEvent } from "@/lib/notifications/emit";
 import { NextResponse } from "next/server";
 import { AssignmentStatus, Role, Status } from "@prisma/client";
 import { z } from "zod";
@@ -188,6 +189,7 @@ export async function POST(req: Request) {
           });
         }
 
+        const dispatchNote = assignmentNote(personnel.name, personnel.role, plannedArrival.get(issue.id) ?? null);
         await tx.actionLog.create({
           data: {
             issueId: issue.id,
@@ -197,8 +199,18 @@ export async function POST(req: Request) {
             toStatus: nextStatus,
             // This note is shown to the citizen on their report, so it says what they need to know
             // (who, and roughly when) rather than desk route internals.
-            note: assignmentNote(personnel.name, personnel.role, plannedArrival.get(issue.id) ?? null),
+            note: dispatchNote,
           },
+        });
+
+        const visitAt = dispatchNote.indexOf(PLANNED_VISIT_PREFIX);
+        const plannedVisit = visitAt >= 0 ? dispatchNote.slice(visitAt) : null;
+        await emitIssueEvent(tx, {
+          issueId: issue.id,
+          kind: "ASSIGNED",
+          category: issue.category,
+          plannedVisit,
+          personnelId: personnel.id,
         });
 
         updatedIds.push(issue.id);

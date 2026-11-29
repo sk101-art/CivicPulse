@@ -12,6 +12,7 @@ import { MAX_EVIDENCE_DISTANCE_METERS } from "@/lib/evidence/locationLimits";
 import { verifyEvidence } from "@/lib/evidence/verify";
 import { uploadEvidencePhoto } from "@/lib/external/storage";
 import { transition } from "@/lib/issues/stateMachine";
+import { emitIssueEvent } from "@/lib/notifications/emit";
 import { awardPoints } from "@/lib/points";
 import {
   AuditError,
@@ -650,6 +651,18 @@ export async function submitAuditVote(input: SubmitAuditVoteInput) {
       await tx.auditTask.updateMany({
         where: { issueId: task.issue.id, kind: task.kind, status: AuditTaskStatus.OPEN },
         data: { status: AuditTaskStatus.EXPIRED },
+      });
+
+      const notifKind =
+        outcome.decision === "VERIFY_FIX"
+          ? "VERIFIED_FIXED"
+          : outcome.decision === "DISPUTE_FIX"
+            ? "DISPUTED"
+            : "REOPENED_IN_WARRANTY";
+      await emitIssueEvent(tx, {
+        issueId: task.issue.id,
+        kind: notifKind,
+        category: task.issue.category,
       });
     }
 

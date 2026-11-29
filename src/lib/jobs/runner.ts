@@ -1,6 +1,7 @@
 import "server-only";
 import { Status } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { emitIssueEvent } from "@/lib/notifications/emit";
 import { isConfigured } from "@/lib/env";
 import { processG1Job } from "@/lib/ai/triage";
 import { processG2Job } from "@/lib/ai/fixCheck";
@@ -68,16 +69,16 @@ async function runSlaCheck(startedAt: number): Promise<Omit<JobResult, "job" | "
       slaDueAt: { lt: new Date() },
       status: { in: SLA_ACTIVE_STATUSES },
     },
-    select: { id: true, status: true },
+    select: { id: true, status: true, category: true },
     take: 200,
   });
 
   let processed = 0;
   for (const issue of overdue) {
     if (!budgetLeft(startedAt)) break;
-    await prisma.$transaction([
-      prisma.issue.update({ where: { id: issue.id }, data: { slaBreached: true } }),
-      prisma.actionLog.create({
+    await prisma.$transaction(async (tx) => {
+      await tx.issue.update({ where: { id: issue.id }, data: { slaBreached: true } });
+      await tx.actionLog.create({
         data: {
           issueId: issue.id,
           actorId: "system",
@@ -86,8 +87,13 @@ async function runSlaCheck(startedAt: number): Promise<Omit<JobResult, "job" | "
           fromStatus: issue.status,
           toStatus: issue.status,
         },
-      }),
-    ]);
+      });
+      await emitIssueEvent(tx, {
+        issueId: issue.id,
+        kind: "SLA_BREACHED",
+        category: issue.category,
+      });
+    });
     processed++;
   }
   return { processed };

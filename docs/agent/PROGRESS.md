@@ -1,5 +1,5 @@
 # Progress ledger
-Current task: Gate A (awaiting PR feat/v3-gaps -> v2 merge); next: G04 · Notification core
+Current task: G05 · Delivery channels (G04 DONE)
 
 > Keys-later mode: see docs/plan/KEYS_LATER.md
 
@@ -2873,3 +2873,23 @@ Current task: Gate A (awaiting PR feat/v3-gaps -> v2 merge); next: G04 · Notifi
   ```
 - Section 4 rows ticked: #1, #2, #3.
 - Notes for the next task: **Gate A** reached. After Sujay merges `feat/v3-gaps -> v2` and replies `"merged"`, run `git pull origin v2` and proceed to G04 (`Notification core`).
+
+### G04 · Notification core · 2026-11-29
+- Changed: `prisma/schema.prisma`, `prisma/migrations/20261129154000_g04_notifications/migration.sql`, `src/lib/notifications/templates.ts`, `src/lib/notifications/emit.ts`, `src/app/api/notifications/route.ts`, `src/components/layout/NotificationCenter.tsx`, `src/app/api/issues/[id]/actions/route.ts`, `src/app/api/desk/dispatch/route.ts`, `src/app/api/crew/jobs/[id]/arrive/route.ts`, `src/app/api/crew/jobs/[id]/start/route.ts`, `src/app/api/crew/jobs/[id]/claim/route.ts`, `src/app/api/crew/jobs/[id]/blocked/route.ts`, `src/lib/jobs/runner.ts`, `src/lib/audit/blindAudit.ts`, `tests/unit/notification-events.test.ts`
+- Verified against code: `prisma/schema.prisma`, `src/app/api/notifications/route.ts`, `src/components/layout/NotificationCenter.tsx`, `src/lib/audit/blindAudit.ts`, `src/lib/jobs/runner.ts`.
+- Migration SQL (`prisma/migrations/20261129154000_g04_notifications/migration.sql`):
+  - Added `NotificationChannel` (`IN_APP`, `WEB_PUSH`, `EMAIL`, `WHATSAPP`) and `DeliveryStatus` (`PENDING`, `SENT`, `FAILED`, `SKIPPED`) enums, plus `Notification`, `NotificationDelivery`, and `NotificationPreference` tables with user/status indexes.
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129154000_g04_notifications` -> All migrations have been successfully applied.
+
+  $ npx vitest run tests/unit/blind-audit-unit.test.ts tests/unit/route-optimizer-audit.test.ts tests/unit/repair-lifecycle-integration.test.ts tests/unit/notification-events.test.ts tests/unit/notifications.test.ts
+  Test Files  5 passed (5) | Tests  31 passed (31)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 61 problems (0 errors, 61 warnings)
+  $ npx next build --webpack -> Compiled successfully, 29/29 static pages, exit 0
+  ```
+- Section 4 rows ticked: #4, #5.
+- Notes for the next task: Proceed to G05 (`Delivery channels`). Note G05 has `[DECISION]` markers for Email provider (suggest Resend) and WhatsApp provider (Meta Cloud API vs Gupshup). Check `PushSubscription` model and existing service worker (`public/sw.js` or similar) first.

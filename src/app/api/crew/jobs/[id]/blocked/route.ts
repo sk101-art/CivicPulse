@@ -7,6 +7,7 @@ import { parseJson } from "@/lib/api/validate";
 import { prisma } from "@/lib/prisma";
 import { loadCrewJobContext } from "@/lib/crew/server";
 import { InvalidStateTransitionError, transition } from "@/lib/issues/stateMachine";
+import { emitIssueEvent } from "@/lib/notifications/emit";
 import { CREW_BLOCKED_REASONS } from "../../../../../../../config/crew";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +54,15 @@ export async function POST(
     throw err;
   }
 
-  await prisma.actionLog.create({ data: result.actionLogData });
+  await prisma.$transaction(async (tx) => {
+    await tx.actionLog.create({ data: result.actionLogData });
+    await emitIssueEvent(tx, {
+      issueId: ctx.issue.id,
+      kind: "CREW_BLOCKED",
+      category: ctx.issue.category,
+      reason: fullNote,
+    });
+  });
 
   return NextResponse.json({
     ok: true,
