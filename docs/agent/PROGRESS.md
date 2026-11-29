@@ -7,6 +7,7 @@ Current task: G06 · Escalation chain (G05 DONE)
 - User deployment of Vercel production instance and setting environment variables (STOP before T71 per instructions).
 - `[USER INPUT]` G06: Provide real L1/L2/L3 escalation contacts (Ward engineer, Zonal officer, Corporator — name, email, optional WhatsApp) for the pilot ward via `/desk/escalations`. Demo contacts (`isSeed: true`) are seeded in `prisma/seed.ts`.
 - `[USER INPUT]` G08: Review the RTI Act 2005 Section 6(1) application template in `src/lib/export/rti.ts`.
+- `[USER INPUT]` G09: Review the plain-English DPDP Act 2023 privacy policy page at `src/app/(public)/privacy/page.tsx` (`/privacy`).
 
 ## Done
 
@@ -2965,3 +2966,22 @@ Current task: G06 · Escalation chain (G05 DONE)
   ```
 - Section 4 row ticked: #10.
 - Notes for the next task: Proceed to **G09 · Privacy (DPDP Act 2023 basics)** with 1 GB Supabase storage amendments (max 1280px wide / ~150KB derivative, genuine original deletion in retention job, `storage` job + `/api/health` storage-usage line). Note `[DECISION]` for face/plate detector (zero-budget ₹0 constraint) and `[USER INPUT]` for `/privacy` page review.
+
+### G09 · Privacy (DPDP Act 2023 basics) · 2026-11-29
+- Changed: `package.json`, `config/privacy.ts`, `prisma/schema.prisma`, `prisma/migrations/20261129173000_g09_privacy_dpdp/migration.sql`, `src/lib/privacy/image.ts`, `src/lib/privacy/jobs.ts`, `src/lib/external/storage.ts`, `src/lib/jobs/runner.ts`, `src/app/api/health/route.ts`, `src/app/api/auth/register/route.ts`, `src/app/(auth)/login/citizen/page.tsx`, `src/app/(public)/privacy/page.tsx`, `src/app/api/account/export/route.ts`, `src/app/api/account/delete/route.ts`, `src/app/api/desk/reports/[id]/blur/route.ts`, `src/components/settings/AccountPrivacyView.tsx`, `src/app/account/privacy/page.tsx`, `tests/unit/privacy.test.ts`, `tests/contract/privacy-account.test.ts`, `tests/unit/jobs-route.test.ts`
+- Decision recorded (`docs/agent/DECISIONS.md`): use `sharp@0.34.5` for automatic EXIF stripping, max 1280px / <= 150KB JPEG derivatives, and desk-marked Gaussian blur regions (no `onnxruntime-node` bundle bloat under ₹0/serverless constraints).
+- Migration SQL (`prisma/migrations/20261129173000_g09_privacy_dpdp/migration.sql`): adds `User.consentVersion`, `consentAcceptedAt`, `deletedAt`; `Report.originalPath`, `derivativeUrl`, `derivativePath`, `sourcePhotoSha256`, `exifStripped`, `blurRegions`, `blurredAt`, `originalDeletedAt`, `sizeBytes`; `StorageUsageSnapshot` table; schedules `civicpulse_blur` (`*/15 * * * *`), `civicpulse_retention` (`0 3 * * *`), and `civicpulse_storage` (`0 */6 * * *`) in `pg_cron` when available.
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129173000_g09_privacy_dpdp` -> All migrations have been successfully applied.
+
+  $ npx vitest run tests/unit/privacy.test.ts tests/contract/privacy-account.test.ts tests/unit/jobs-route.test.ts
+  Test Files  3 passed (3) | Tests  8 passed (8)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 32/32 static pages, exit 0
+  ```
+- Section 4 rows ticked: #11, #12.
+- Notes for the next task: Proceed to **G10 · Kannada and voice input** (depends on G09). Note `[USER INPUT]` for `docs/agent/KANNADA_REVIEW.md`.

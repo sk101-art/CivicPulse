@@ -121,6 +121,9 @@ model User {
   updatedAt          DateTime        @updatedAt
   passwordHash       String
   name               String?
+  consentVersion     String?
+  consentAcceptedAt  DateTime?
+  deletedAt          DateTime?
   citizenProfile     CitizenProfile?
   personnel          Personnel?
   comments           Comment[]
@@ -280,9 +283,18 @@ model Report {
   issueId      String
   userId       String
   role         EvidenceRole
-  photoUrl     String
-  photoSha256  String
-  signature    String
+  photoUrl           String
+  photoSha256        String
+  originalPath       String?
+  derivativeUrl      String?
+  derivativePath     String?
+  sourcePhotoSha256  String?
+  exifStripped       Boolean      @default(false)
+  blurRegions        Json?
+  blurredAt          DateTime?
+  originalDeletedAt  DateTime?
+  sizeBytes          Int?
+  signature          String
   deviceKeyId  String?
   nonce        String?      @unique
   /// Client-generated id (uuid) so a retried or re-synced submission is stored once.
@@ -716,4 +728,15 @@ model Escalation {
 
   @@index([issueId, level])
   @@index([issueId, triggeredAt])
+}
+
+model StorageUsageSnapshot {
+  id         String   @id @default(cuid())
+  bucket     String
+  totalBytes BigInt
+  fileCount  Int
+  limitBytes BigInt
+  recordedAt DateTime @default(now())
+
+  @@index([bucket, recordedAt])
 }

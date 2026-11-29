@@ -16,6 +16,7 @@ import { runRepairWindowsJob } from "@/lib/jobs/repairWindows";
 import { runGeocodeBackfillJob } from "@/lib/jobs/geocodeBackfill";
 import { runNotificationsJob } from "@/lib/jobs/notifications";
 import { runEscalationsJob } from "@/lib/escalation/service";
+import { runBlurJob, runRetentionJob, runStorageJob } from "@/lib/privacy/jobs";
 import { sanitizeErrorMessage } from "@/lib/api/errors";
 import { ACTIVE_CONFIRMED_STATUSES } from "@/lib/issues/visibility";
 
@@ -45,6 +46,9 @@ export const JOB_NAMES = [
   "geocode-backfill",
   "notifications",
   "escalations",
+  "blur",
+  "retention",
+  "storage",
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 
@@ -335,6 +339,39 @@ export async function runJob(
           failed: escResult.failed,
           remaining: escResult.remaining,
           partial: escResult.partial,
+        };
+        break;
+      }
+      case "blur": {
+        const blurResult = await runBlurJob(startedAt);
+        result = {
+          processed: blurResult.processed,
+          skipped: blurResult.skipped,
+          failed: blurResult.failed,
+          remaining: blurResult.remaining,
+          partial: blurResult.partial,
+        };
+        break;
+      }
+      case "retention": {
+        const retResult = await runRetentionJob(startedAt);
+        result = {
+          processed: retResult.processed,
+          skipped: retResult.skipped,
+          failed: retResult.failed,
+          remaining: retResult.remaining,
+          partial: retResult.partial,
+        };
+        break;
+      }
+      case "storage": {
+        const storeResult = await runStorageJob();
+        result = {
+          processed: storeResult.processed,
+          skipped: 0,
+          failed: 0,
+          remaining: 0,
+          partial: false,
         };
         break;
       }
