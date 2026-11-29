@@ -4,15 +4,15 @@
  * a role that matches no rule is treated as generalist so the desk is never silently blocked.
  */
 const ROLE_SKILLS: Array<{ pattern: RegExp; categories: string[] }> = [
-  { pattern: /drain|sewer|storm\s*water|plumb/i, categories: ["DRAINAGE", "WATERLOGGING"] },
-  { pattern: /electric|streetlight|street\s*light|lineman|lighting/i, categories: ["STREETLIGHTS"] },
-  { pattern: /road|pothole|asphalt|paving|civil/i, categories: ["POTHOLES", "ROAD_CUT", "SIDEWALKS", "FOOTPATH"] },
-  { pattern: /sign|traffic/i, categories: ["TRAFFIC_SIGNS"] },
-  { pattern: /tree|horticult|garden|forest/i, categories: ["TREE_FALL"] },
-  { pattern: /sanitation|waste|garbage|solid|cleaning|pourakarmika/i, categories: ["TRASH", "GRAFFITI"] },
+  { pattern: /\b(?:drain|sewer|storm\s*water|plumb)/i, categories: ["DRAINAGE", "WATERLOGGING"] },
+  { pattern: /\b(?:electric|streetlight|street\s*light|lineman|lighting)/i, categories: ["STREETLIGHTS"] },
+  { pattern: /\b(?:road|pothole|asphalt|paving|civil)/i, categories: ["POTHOLES", "ROAD_CUT", "SIDEWALKS", "FOOTPATH"] },
+  { pattern: /\b(?:sign|traffic)/i, categories: ["TRAFFIC_SIGNS"] },
+  { pattern: /\b(?:tree|horticult|garden|forest)/i, categories: ["TREE_FALL"] },
+  { pattern: /\b(?:sanitation|waste|garbage|solid|cleaning|pourakarmika)/i, categories: ["TRASH", "GRAFFITI"] },
 ];
 
-const GENERALIST = /engineer|supervisor|officer|inspector|manager|general|multi/i;
+const GENERALIST = /\b(?:engineer|supervisor|officer|inspector|manager|general|multi)/i;
 
 /** null = qualified for every category. */
 export function qualifiedCategories(role: string | null | undefined): Set<string> | null {

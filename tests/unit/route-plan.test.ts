@@ -116,6 +116,9 @@ describe("Field route planning rules", () => {
     expect(isSkillMismatch("Senior Field Engineer", "STREETLIGHTS")).toBe(false);
     expect(qualifiedCategories("Electrician (Streetlights)")).toEqual(new Set(["STREETLIGHTS"]));
     expect(qualifiedCategories("Helper")).toBeNull();
+    // "Streetlights" contains "tree" and "Designer" contains "sign": neither may leak a skill.
+    expect(isSkillMismatch("Electrician (Streetlights)", "TREE_FALL")).toBe(true);
+    expect(qualifiedCategories("Tree Cutting Crew")).toEqual(new Set(["TREE_FALL"]));
   });
 
   it("uses one displayed ID everywhere", () => {
