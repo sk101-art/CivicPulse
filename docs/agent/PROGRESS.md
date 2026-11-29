@@ -1,5 +1,5 @@
 # Progress ledger
-Current task: G05 · Delivery channels (G04 DONE)
+Current task: Gate B (awaiting PR feat/v3-gaps -> v2 merge) & G05 [DECISION]
 
 > Keys-later mode: see docs/plan/KEYS_LATER.md
 
@@ -2758,6 +2758,7 @@ Current task: G05 · Delivery channels (G04 DONE)
 - Human-only items from `PLAN_V3.md` Section 6 (not touched by agent).
 - Note: `DIRECT_DATABASE_URL` and `DIRECT_DATABASE_URL_TEST` share the same Supabase host (`share_host: yes`), isolated by `schema=public` vs `schema=test`.
 - `[USER INPUT]` (G01): Add `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` to `.env.local` and Vercel when ready; enable `pg_cron` and `pg_net` in Supabase, add Vault secrets (`civicpulse_app_url`, `civicpulse_job_secret`), and set up an uptime monitor on `/api/health` per `docs/agent/RUNBOOK_CRON.md`.
+- `[DECISION]` (G05): Choose Email provider (suggested: Resend) and WhatsApp provider (Meta WhatsApp Cloud API directly vs Indian BSP such as Gupshup). Continuing with unblocked card G07 in the meantime.
 
 ## Done
 
@@ -2893,3 +2894,18 @@ Current task: G05 · Delivery channels (G04 DONE)
   ```
 - Section 4 rows ticked: #4, #5.
 - Notes for the next task: Proceed to G05 (`Delivery channels`). Note G05 has `[DECISION]` markers for Email provider (suggest Resend) and WhatsApp provider (Meta Cloud API vs Gupshup). Check `PushSubscription` model and existing service worker (`public/sw.js` or similar) first.
+
+### G07 · Public scorecard and warranty liability · 2026-11-29
+- Changed: `src/lib/accountability/csv.ts`, `src/lib/accountability/scorecard.ts`, `src/lib/accountability/warranty.ts`, `src/components/public/AccountabilityView.tsx`, `src/app/(public)/accountability/page.tsx`, `src/app/(public)/ward/[id]/page.tsx`, `src/app/(public)/claim-gap/page.tsx`, `src/components/desk/IssueDrawer.tsx`, `tests/unit/accountability.test.ts`
+- Verified against code: `src/lib/issues/claimGapData.ts`, `src/app/(public)/ward/[id]/page.tsx`, `src/app/(public)/claim-gap/page.tsx`, `src/components/desk/IssueDrawer.tsx`, `src/app/api/issues/[id]/actions/route.ts`.
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/accountability.test.ts
+  Test Files  1 passed (1) | Tests  3 passed (3)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings; cleared unused setLiabilityClauseRef)
+  $ npx next build --webpack -> Compiled successfully, 29/29 static pages, exit 0
+  ```
+- Section 4 rows ticked: #8, #9.
+- Notes for the next task: **Gate B** reached (PR `feat/v3-gaps -> v2`), and **G05** is awaiting `[DECISION]` on Email provider (Resend?) and WhatsApp provider (Meta Cloud API vs Gupshup). Also `G11` (multi-crew planning) is unblocked if continuing before G05 decision.

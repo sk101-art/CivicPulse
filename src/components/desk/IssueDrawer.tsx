@@ -278,6 +278,9 @@ export function IssueDrawer({
   const [contractorName, setContractorName] = useState(issue?.contractorName || '');
   const [tenderId, setTenderId] = useState(issue?.tenderId || '');
   const [liabilityClauseRef, setLiabilityClauseRef] = useState(issue?.liabilityClauseRef || '');
+  const [warrantyUntil, setWarrantyUntil] = useState(
+    issue?.warrantyUntil ? new Date(issue.warrantyUntil).toISOString().slice(0, 10) : ''
+  );
   const [isPending, startTransition] = useTransition();
   useEffect(() => {
     if (!issue) return;
@@ -615,6 +618,7 @@ export function IssueDrawer({
         contractorName: contractorName.trim() || undefined,
         tenderId: tenderId.trim() || undefined,
         liabilityClauseRef: liabilityClauseRef.trim() || undefined,
+        warrantyUntil: warrantyUntil ? new Date(warrantyUntil).toISOString() : undefined,
       });
       return;
     }
@@ -1023,6 +1027,29 @@ export function IssueDrawer({
                               className={`w-full px-3 py-2 rounded-xl border border-[#DDDCD3] text-[#293732] text-xs focus:outline-none focus:ring-1 focus:ring-[#527B7A] ${
                                 issue.tenderId ? 'bg-[#FAF9F5] text-[#65736B]' : 'bg-[#E9ECE6]'
                               }`}
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-medium text-[#65736B] block mb-1">
+                              Liability Clause Ref (Optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={liabilityClauseRef}
+                              onChange={(e) => setLiabilityClauseRef(e.target.value)}
+                              placeholder="e.g. Tender §14.2 DLP"
+                              className="w-full px-3 py-2 rounded-xl border border-[#DDDCD3] bg-[#E9ECE6] text-[#293732] text-xs focus:outline-none focus:ring-1 focus:ring-[#527B7A]"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-medium text-[#65736B] block mb-1">
+                              Warranty Until (Optional)
+                            </label>
+                            <input
+                              type="date"
+                              value={warrantyUntil}
+                              onChange={(e) => setWarrantyUntil(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl border border-[#DDDCD3] bg-[#E9ECE6] text-[#293732] text-xs focus:outline-none focus:ring-1 focus:ring-[#527B7A]"
                             />
                           </div>
                         </div>
