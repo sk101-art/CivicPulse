@@ -1,5 +1,5 @@
 # Progress ledger
-Current task: G03 · Crew screen (phone-first) (G02 DONE)
+Current task: Gate A (awaiting PR feat/v3-gaps -> v2 merge); next: G04 · Notification core
 
 > Keys-later mode: see docs/plan/KEYS_LATER.md
 
@@ -2852,3 +2852,24 @@ Current task: G03 · Crew screen (phone-first) (G02 DONE)
   (Only the 3 baseline seed-auth.test.ts failures)
   ```
 - Notes for the next task: Proceed to G03 (`Crew screen (phone-first)`), followed by **Gate A**. Check `src/lib/issues/stateMachine.ts`, `src/lib/issues/timeline.ts`, `src/app/api/desk/route-plan/route.ts`, and citizen capture / offline outbox components.
+
+### G03 · Crew screen (phone-first) · 2026-11-29
+- Changed: `config/crew.ts`, `src/lib/crew/arrival.ts`, `src/lib/crew/server.ts`, `src/lib/issues/stateMachine.ts`, `src/lib/issues/timeline.ts`, `src/app/api/crew/jobs/route.ts`, `src/app/api/crew/jobs/[id]/arrive/route.ts`, `src/app/api/crew/jobs/[id]/start/route.ts`, `src/app/api/crew/jobs/[id]/claim/route.ts`, `src/app/api/crew/jobs/[id]/blocked/route.ts`, `src/components/crew/CrewJobsView.tsx`, `src/app/crew/page.tsx`, `src/app/api/desk/queue/route.ts`, `src/components/desk/DeskQueue.tsx`, `src/components/desk/IssueDrawer.tsx`, `tests/unit/crew-arrival.test.ts`, `tests/unit/crew-state-machine.test.ts`, `tests/e2e/crew-flow.spec.ts`
+- Verified against code: `src/lib/issues/stateMachine.ts`, `src/lib/issues/timeline.ts`, `src/app/api/desk/dispatch/route.ts` (`SavedRoute.geomJson` shape), `src/app/api/issues/[id]/actions/route.ts` (`verifyEvidence` + `uploadEvidencePhoto`), `src/components/evidence/CaptureCamera.tsx`.
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/crew-arrival.test.ts tests/unit/crew-state-machine.test.ts
+  Test Files  2 passed (2) | Tests  8 passed (8)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 61 problems (0 errors, 61 warnings)
+
+  $ npx playwright test tests/e2e/crew-flow.spec.ts
+  1 passed (1.9m) [includes next build --webpack]
+
+  $ npm test
+  Test Files  1 failed | 111 passed (112) | Tests  3 failed | 609 passed (612)
+  (Only the 3 baseline seed-auth.test.ts failures)
+  ```
+- Section 4 rows ticked: #1, #2, #3.
+- Notes for the next task: **Gate A** reached. After Sujay merges `feat/v3-gaps -> v2` and replies `"merged"`, run `git pull origin v2` and proceed to G04 (`Notification core`).

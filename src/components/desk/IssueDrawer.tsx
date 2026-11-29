@@ -115,6 +115,7 @@ export interface DeskIssueItem {
   }>;
   reports?: Array<{
     id: string;
+    role?: string;
     photoUrl: string;
     photoSha256?: string | null;
     gpsAccuracyM?: number | null;
@@ -145,6 +146,12 @@ export interface DeskIssueItem {
   expectedDaysToWorsen?: number | null;
   isHotspot?: boolean;
   bestRepairWindow?: RepairWindowResult | null;
+  actions?: Array<{
+    id: string;
+    action: string;
+    note?: string | null;
+    createdAt: string | Date;
+  }>;
 }
 
 interface AgencyOption {
@@ -187,6 +194,8 @@ const HISTORY_LABELS: Record<string, string> = {
   CONFIRMED: 'Duplicate report merged',
   DUPLICATE_MERGED: 'Duplicate report merged',
   CREATED: 'Reported',
+  CREW_ARRIVED: 'Crew arrived on site',
+  CREW_BLOCKED: 'Crew reported blocker',
   START_WORK: 'Work started',
   CLAIM_FIX: 'Repair claimed',
   ASSIGN_PERSONNEL: 'Personnel assigned',
@@ -343,8 +352,14 @@ export function IssueDrawer({
     .replace(/_/g, ' ')
     .toLowerCase()
     .replace(/\b\w/g, (c) => c.toUpperCase());
-  const latestReport = issue.reports?.[0];
-  const photoUrl = latestReport?.photoUrl || null;
+  const citizenReport =
+    issue.reports?.find((r) => r.role === 'REPORT') || issue.reports?.[0];
+  const claimFixReport = issue.reports?.find((r) => r.role === 'CLAIM_FIX');
+  const latestReport = citizenReport;
+  const photoUrl = citizenReport?.photoUrl || null;
+  const claimPhotoUrl = claimFixReport?.photoUrl || null;
+  const crewArrivedLog = issue.actions?.find((a) => a.action === 'CREW_ARRIVED') || null;
+  const crewBlockedLog = issue.actions?.find((a) => a.action === 'CREW_BLOCKED') || null;
   const reporterDisplay =
     issue.reporterName ||
     latestReport?.user?.name ||
@@ -765,20 +780,45 @@ export function IssueDrawer({
                   </section>
                 )}
                 <div className="bg-[#FFFFFF] rounded-2xl p-5 border border-[#DDDCD3] shadow-[0_4px_16px_rgba(41,55,50,0.04)] space-y-4">
-                  <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[#DDDCD3] bg-[#E9ECE6]">
-                    {photoUrl ? (
-                      <Image src={photoUrl} alt="Defect evidence" fill className="object-cover" />
-                    ) : (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-[#65736B]" role="status">
-                        <ImageOff className="w-6 h-6" aria-hidden="true" />
-                        <span>No evidence photo submitted</span>
+                  <div className={claimPhotoUrl ? 'grid grid-cols-2 gap-2' : ''}>
+                    <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[#DDDCD3] bg-[#E9ECE6]">
+                      {photoUrl ? (
+                        <Image src={photoUrl} alt="Citizen defect evidence" fill className="object-cover" />
+                      ) : (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-[#65736B]" role="status">
+                          <ImageOff className="w-6 h-6" aria-hidden="true" />
+                          <span>No evidence photo submitted</span>
+                        </div>
+                      )}
+                      <div className="absolute top-2.5 right-2.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-md text-[10px] font-mono text-white flex items-center gap-1.5">
+                        <Shield className="w-3 h-3 text-[#527B7A]" />
+                        {claimPhotoUrl ? 'Report' : formatEvidenceCount(issue)}
+                      </div>
+                    </div>
+                    {claimPhotoUrl && (
+                      <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[#DDDCD3] bg-[#E9ECE6]">
+                        <Image src={claimPhotoUrl} alt="Crew repair claim photo" fill className="object-cover" />
+                        <div className="absolute top-2.5 right-2.5 bg-emerald-900/75 backdrop-blur-md px-2.5 py-1 rounded-md text-[10px] font-mono text-white">
+                          Claimed Fix
+                        </div>
                       </div>
                     )}
-                    <div className="absolute top-2.5 right-2.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-md text-[10px] font-mono text-white flex items-center gap-1.5">
-                      <Shield className="w-3 h-3 text-[#527B7A]" />
-                      {formatEvidenceCount(issue)}
-                    </div>
                   </div>
+
+                  {(crewArrivedLog || crewBlockedLog) && (
+                    <div className="rounded-xl border border-[#DDDCD3] bg-[#FAF9F5] p-3 text-xs space-y-1">
+                      {crewArrivedLog && (
+                        <div className="text-[#355858]">
+                          <strong>Crew arrived:</strong> {formatDateIST(crewArrivedLog.createdAt)}
+                        </div>
+                      )}
+                      {crewBlockedLog && (
+                        <div className="text-[#92400E]">
+                          <strong>Crew blocker:</strong> {crewBlockedLog.note || 'Reported blocked'}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Metadata key-value list */}
                   <div className="space-y-3 pt-1 text-xs">

@@ -64,9 +64,9 @@ At a gate: run the full check (`npm run lint && npm run typecheck && npm test &&
 
 | # | Capability | Card | Proof |
 | --- | --- | --- | --- |
-| 1 | Crew can log in and see only their jobs | G02, G03 | e2e `crew-flow.spec.ts` |
-| 2 | Arrival checked against issue GPS | G03 | unit `crew-arrival.test.ts` |
-| 3 | Claim fixed needs a signed on-site after-photo | G03 | unit + e2e |
+| 1 | Crew can log in and see only their jobs | G02, G03 | e2e `crew-flow.spec.ts` [DONE] |
+| 2 | Arrival checked against issue GPS | G03 | unit `crew-arrival.test.ts` [DONE] |
+| 3 | Claim fixed needs a signed on-site after-photo | G03 | unit + e2e [DONE] |
 | 4 | Citizen notified on every status change | G04 | unit `notification-events.test.ts` |
 | 5 | Reporter asked to verify a claimed fix | G04 | unit |
 | 6 | Web push and email delivery; WhatsApp behind a flag | G05 | contract tests with fixtures |

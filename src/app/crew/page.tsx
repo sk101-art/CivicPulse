@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { CrewJobsView } from "@/components/crew/CrewJobsView";
 
 export const dynamic = "force-dynamic";
 
@@ -57,11 +58,9 @@ export default async function CrewPage() {
         </div>
       )}
 
-      <section className="rounded-2xl border border-[#DDDCD3] bg-white p-5">
-        <h2 className="text-base font-semibold">Today&apos;s Assigned Jobs</h2>
-        <p className="mt-1 text-sm text-[#65736B]">
-          Your dispatched road repair jobs and arrival check-ins will appear here.
-        </p>
+      <section>
+        <h2 className="mb-3 text-base font-semibold">Today&apos;s Assigned Jobs</h2>
+        <CrewJobsView readOnly={session.user.role === "AUTHORITY"} />
       </section>
     </main>
   );

@@ -113,6 +113,7 @@ export function buildIssueTimelineAndDetails(
     const at = note ? note.indexOf(PLANNED_VISIT_PREFIX) : -1;
     return at >= 0 && note ? note.slice(at).replace(/\s*\(estimate[^)]*\)\.?$/, "").trim() : null;
   })();
+  const crewArrivedAction = latestAction(["CREW_ARRIVED"]);
   const startWorkAction = findAction(["START_WORK"], "IN_PROGRESS");
   const claimAction = findAction(["CLAIM_FIX"], "CLAIMED_FIXED");
   const verifyAction = findAction(["VERIFY_FIX", "AUDIT_VERIFIED"], "VERIFIED_FIXED");
@@ -182,8 +183,12 @@ export function buildIssueTimelineAndDetails(
       ? `Contractor: ${issue.contractorName}`
       : "Repair claimed with signed on-site photo"
     : isInProgress
-      ? "Field team work underway"
-      : "Awaiting field dispatch & repair photo";
+      ? startWorkAction
+        ? `Work started ${formatDateTimeIST(startWorkAction.createdAt)}${crewArrivedAction ? ` · Crew arrived ${formatDateTimeIST(crewArrivedAction.createdAt)}` : ""}`
+        : "Field team work underway"
+      : crewArrivedAction
+        ? `Crew arrived ${formatDateTimeIST(crewArrivedAction.createdAt)}`
+        : "Awaiting field dispatch & repair photo";
 
   let verificationStep: TimelineStepItem;
   if (issue.status === "VERIFIED_FIXED") {

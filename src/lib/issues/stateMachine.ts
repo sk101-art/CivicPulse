@@ -1,11 +1,14 @@
 import { Status, type Band, type Prisma } from "@prisma/client";
 import { MAX_EVIDENCE_DISTANCE_METERS } from "@/lib/evidence/locationLimits";
+import { CREW_ARRIVAL_MAX_DISTANCE_M } from "../../../config/crew";
 
 export type IssueAction =
   | "CONFIRM"
   | "REJECT"
   | "ASSIGN_AGENCY"
   | "REASSIGN_AGENCY"
+  | "CREW_ARRIVED"
+  | "CREW_BLOCKED"
   | "START_WORK"
   | "CLAIM_FIX"
   | "VERIFY_FIX"
@@ -14,7 +17,7 @@ export type IssueAction =
   | "OVERRIDE_BAND"
   | "REOPEN_IN_WARRANTY";
 
-export type ActorRole = "AUTHORITY" | "SYSTEM" | "CITIZEN";
+export type ActorRole = "AUTHORITY" | "SYSTEM" | "CITIZEN" | "FIELD";
 
 export interface StateMachineActor {
   id: string;
@@ -75,7 +78,7 @@ interface TransitionRule {
   action: IssueAction;
   to: (from: Status) => Status;
   allowedRoles: ActorRole[];
-  validate?: (context: TransitionContext, from: Status) => string | null;
+  validate?: (context: TransitionContext, from: Status, actor?: StateMachineActor) => string | null;
 }
 
 const TRANSITION_RULES: TransitionRule[] = [
@@ -129,33 +132,60 @@ const TRANSITION_RULES: TransitionRule[] = [
     },
   },
 
-  // 4. ASSIGNED / DISPUTED / REOPENED_IN_WARRANTY -> IN_PROGRESS (Desk)
+  // 3c. Crew arrived on site (FIELD, status stays)
+  {
+    from: [Status.ASSIGNED, Status.IN_PROGRESS, Status.DISPUTED, Status.REOPENED_IN_WARRANTY],
+    action: "CREW_ARRIVED",
+    to: (from) => from,
+    allowedRoles: ["FIELD"],
+  },
+
+  // 3d. Crew blocked / can't fix (FIELD, status stays, requires reason note)
+  {
+    from: [Status.ASSIGNED, Status.IN_PROGRESS, Status.DISPUTED, Status.REOPENED_IN_WARRANTY],
+    action: "CREW_BLOCKED",
+    to: (from) => from,
+    allowedRoles: ["FIELD"],
+    validate: (ctx) => {
+      if (!ctx.note || ctx.note.trim().length === 0) {
+        return "A blocked reason is required when crew cannot fix an issue";
+      }
+      return null;
+    },
+  },
+
+  // 4. ASSIGNED / DISPUTED / REOPENED_IN_WARRANTY -> IN_PROGRESS (Desk or Field Crew)
   {
     from: [Status.ASSIGNED, Status.DISPUTED, Status.REOPENED_IN_WARRANTY],
     action: "START_WORK",
     to: () => Status.IN_PROGRESS,
-    allowedRoles: ["AUTHORITY"],
+    allowedRoles: ["AUTHORITY", "FIELD"],
   },
 
-  // 5. CONFIRMED, ASSIGNED, IN_PROGRESS, DISPUTED, REOPENED_IN_WARRANTY -> CLAIMED_FIXED (Desk, requires signed photo <= 50m)
+  // 5. CONFIRMED, ASSIGNED, IN_PROGRESS, DISPUTED, REOPENED_IN_WARRANTY -> CLAIMED_FIXED (Desk <= 500m, FIELD from IN_PROGRESS <= 75m)
   {
     from: [Status.CONFIRMED, Status.ASSIGNED, Status.IN_PROGRESS, Status.DISPUTED, Status.REOPENED_IN_WARRANTY],
     action: "CLAIM_FIX",
     to: () => Status.CLAIMED_FIXED,
-    allowedRoles: ["AUTHORITY"],
-    validate: (ctx) => {
+    allowedRoles: ["AUTHORITY", "FIELD"],
+    validate: (ctx, from, actor) => {
+      if (actor?.role === "FIELD" && from !== Status.IN_PROGRESS) {
+        return "Field crew must start work (IN_PROGRESS) before claiming fixed";
+      }
       if (!ctx.evidence) {
         return "Claiming a fix requires signed evidence";
       }
       if (ctx.evidence.role && ctx.evidence.role !== "CLAIM_FIX") {
         return `Claiming a fix requires evidence with role CLAIM_FIX (got ${ctx.evidence.role})`;
       }
+      const maxDistanceM =
+        actor?.role === "FIELD" ? CREW_ARRIVAL_MAX_DISTANCE_M : MAX_EVIDENCE_DISTANCE_METERS;
       if (
         ctx.evidence.distanceM !== undefined &&
         (!Number.isFinite(ctx.evidence.distanceM) ||
-          ctx.evidence.distanceM > MAX_EVIDENCE_DISTANCE_METERS)
+          ctx.evidence.distanceM > maxDistanceM)
       ) {
-        return `Claim photo must be taken within ${MAX_EVIDENCE_DISTANCE_METERS}m of the issue (distance was ${Math.round(ctx.evidence.distanceM)}m)`;
+        return `Claim photo must be taken within ${maxDistanceM}m of the issue (distance was ${Math.round(ctx.evidence.distanceM)}m)`;
       }
       return null;
     },
@@ -282,7 +312,7 @@ export function transition(
 
   // Validate context requirements
   if (rule.validate) {
-    const validationError = rule.validate(context, issue.status);
+    const validationError = rule.validate(context, issue.status, actor);
     if (validationError) {
       throw new InvalidStateTransitionError(issue.status, action, validationError);
     }
