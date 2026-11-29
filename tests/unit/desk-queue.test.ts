@@ -114,6 +114,39 @@ describe("T26 Acceptance: Shared desk dashboard & queue", () => {
     }
   });
 
+  it("finds an issue by its displayed ID (CP-xxxx), including a rejected one", async () => {
+    vi.mocked(getServerSession).mockResolvedValue(
+      createMockSession({ id: deskAUser.id, email: deskAUser.email, role: Role.AUTHORITY })
+    );
+    // Internal id whose digits end in 7319 while "7319" never appears contiguously.
+    const id = `cmtst${Date.now().toString(36)}x7y3z1q9`;
+    const rejected = await prisma.issue.create({
+      data: {
+        id,
+        category: Category.DRAINAGE,
+        status: Status.REJECTED,
+        lat: 12.9716,
+        lng: 77.5946,
+        band: Band.MEDIUM,
+        priority: 40,
+        slaDueAt: new Date(Date.now() + 72 * 3600 * 1000),
+        isSeed: true,
+      },
+    });
+    createdIssueIds.push(rejected.id);
+    expect(id.includes("7319")).toBe(false);
+
+    const res = await getQueue(new Request("http://localhost:3000/api/desk/queue?search=CP-7319"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.issues.map((i: { id: string }) => i.id)).toContain(id);
+
+    // The default queue view (no search) still hides closed issues.
+    const plain = await getQueue(new Request("http://localhost:3000/api/desk/queue"));
+    const plainBody = await plain.json();
+    expect(plainBody.issues.map((i: { id: string }) => i.id)).not.toContain(id);
+  });
+
   it("rejects non-authority users attempting to access /api/desk/queue", async () => {
     vi.mocked(getServerSession).mockResolvedValueOnce(
       createMockSession({ id: citizenUser.id, email: citizenUser.email, role: Role.CITIZEN })

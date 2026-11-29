@@ -24,6 +24,7 @@ describe("desk queue status filter", () => {
     const page = fs.readFileSync(path.join(process.cwd(), "src/app/desk/dashboard/page.tsx"), "utf-8");
     const api = fs.readFileSync(path.join(process.cwd(), "src/app/api/desk/queue/route.ts"), "utf-8");
     expect(page).toContain("where: { status: deskStatusFilter(null, false) }");
-    expect(api).toContain('deskStatusFilter(statusParam, searchParams.get("includeClosed") === "true")');
+    expect(api).toContain("deskStatusFilter(");
+    expect(api).toContain('searchParams.get("includeClosed") === "true"');
   });
 });
