@@ -897,3 +897,122 @@ export async function reverseGeocode(
 }
 
 
+
+// ---------------------------------------------------------------------------------------------
+// Field route planning (desk Route Optimizer).
+// Two calls are used instead of the citizen safe-route path: crews must reach the very hazards
+// that safe routing avoids, so no avoid-areas are applied here.
+// ---------------------------------------------------------------------------------------------
+
+export type FieldTravelMode = "car" | "motorcycle";
+
+export interface FieldRouteLeg {
+  lengthMeters: number;
+  travelTimeSeconds: number;
+  trafficDelaySeconds: number;
+}
+
+export interface FieldRouteResult {
+  coords: [number, number][];
+  legs: FieldRouteLeg[];
+  lengthMeters: number;
+  travelTimeSeconds: number;
+  trafficDelaySeconds: number;
+  travelModeUsed: FieldTravelMode;
+}
+
+function fieldLocations(points: LatLngPoint[]): string {
+  return points.map((p) => `${p.latitude},${p.longitude}`).join(":");
+}
+
+async function fetchFieldRoute(points: LatLngPoint[], params: Record<string, string>, mode: FieldTravelMode) {
+  await checkAndIncrementQuota();
+  const query = new URLSearchParams({
+    key: env.TOMTOM_API_KEY!,
+    traffic: "true",
+    travelMode: mode,
+    routeType: "fastest",
+    maxAlternatives: "0",
+    language: "en-IN",
+    ...params,
+  });
+  const url = `https://api.tomtom.com/routing/1/calculateRoute/${fieldLocations(points)}/json?${query.toString()}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`TomTom Routing API error (${res.status})`);
+  return res.json() as Promise<{
+    optimizedWaypoints?: Array<{ providedIndex: number; optimizedIndex: number }>;
+    routes?: Array<{
+      summary?: { lengthInMeters?: number; travelTimeInSeconds?: number; trafficDelayInSeconds?: number };
+      legs?: Array<{
+        summary?: { lengthInMeters?: number; travelTimeInSeconds?: number; trafficDelayInSeconds?: number };
+        points?: Array<{ latitude: number; longitude: number }>;
+      }>;
+    }>;
+  }>;
+}
+
+/**
+ * Orders the waypoints between a fixed origin and destination by road travel time
+ * (TomTom computeBestOrder). Returns waypoint indexes in visiting order, or null when routing
+ * is not configured. Throws on provider errors so the caller can fall back explicitly.
+ */
+export async function tomtomBestWaypointOrder(
+  origin: LatLngPoint,
+  waypoints: LatLngPoint[],
+  destination: LatLngPoint,
+  mode: FieldTravelMode = "car"
+): Promise<number[] | null> {
+  if (waypoints.length <= 1) return waypoints.map((_, i) => i);
+  if (!isConfigured("TOMTOM_API_KEY")) return null;
+  if (waypoints.length > 148) throw new Error("TomTom best-order routing supports at most 150 locations");
+  const data = await fetchFieldRoute([origin, ...waypoints, destination], {
+    computeBestOrder: "true",
+    routeRepresentation: "none",
+  }, mode);
+  const optimized = data.optimizedWaypoints;
+  if (!Array.isArray(optimized) || optimized.length !== waypoints.length) {
+    throw new Error("TomTom did not return an optimized waypoint order");
+  }
+  const order = new Array<number>(waypoints.length);
+  for (const w of optimized) order[w.optimizedIndex] = w.providedIndex;
+  if (order.some((i) => typeof i !== "number")) throw new Error("TomTom returned an incomplete waypoint order");
+  return order;
+}
+
+/**
+ * Road route through the points in the given order, with per-leg distance and travel time
+ * (live traffic at departure). Returns null when routing is not configured.
+ */
+export async function tomtomFixedOrderRoute(
+  points: LatLngPoint[],
+  mode: FieldTravelMode = "car"
+): Promise<FieldRouteResult | null> {
+  if (points.length < 2) return null;
+  if (!isConfigured("TOMTOM_API_KEY")) return null;
+  let usedMode: FieldTravelMode = mode;
+  let data;
+  try {
+    data = await fetchFieldRoute(points, { computeTravelTimeFor: "all" }, mode);
+  } catch (err) {
+    if (mode !== "motorcycle") throw err;
+    // Some corridors reject motorcycle routing; car timings are the closest honest substitute.
+    usedMode = "car";
+    data = await fetchFieldRoute(points, { computeTravelTimeFor: "all" }, "car");
+  }
+  const route = data.routes?.[0];
+  if (!route?.legs?.length) throw new Error("TomTom returned no route");
+  const coords: [number, number][] = [];
+  for (const leg of route.legs) for (const p of leg.points ?? []) coords.push([p.latitude, p.longitude]);
+  return {
+    coords,
+    legs: route.legs.map((leg) => ({
+      lengthMeters: leg.summary?.lengthInMeters ?? 0,
+      travelTimeSeconds: leg.summary?.travelTimeInSeconds ?? 0,
+      trafficDelaySeconds: leg.summary?.trafficDelayInSeconds ?? 0,
+    })),
+    lengthMeters: route.summary?.lengthInMeters ?? 0,
+    travelTimeSeconds: route.summary?.travelTimeInSeconds ?? 0,
+    trafficDelaySeconds: route.summary?.trafficDelayInSeconds ?? 0,
+    travelModeUsed: usedMode,
+  };
+}

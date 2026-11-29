@@ -3,7 +3,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { RouteOptimizerView } from "@/components/desk/RouteOptimizerView";
 import { redirect } from "next/navigation";
-import { Status } from "@prisma/client";
+import { AssignmentStatus, Status } from "@prisma/client";
 
 export const revalidate = 0;
 
@@ -30,6 +30,7 @@ export default async function DeskMapPage() {
     include: {
       agency: { select: { id: true, code: true, name: true } },
       assignments: {
+        where: { status: { in: [AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS] } },
         take: 1,
         orderBy: { createdAt: "desc" },
         include: { personnel: { select: { id: true, name: true, role: true } } },
@@ -56,6 +57,7 @@ export default async function DeskMapPage() {
     assignedPersonnel: i.assignments[0]?.personnel
       ? `${i.assignments[0].personnel.name} (${i.assignments[0].personnel.role})`
       : null,
+    assignedPersonnelId: i.assignments[0]?.personnel?.id ?? null,
   }));
 
   return (
@@ -64,19 +66,13 @@ export default async function DeskMapPage() {
       <div className="p-5 md:px-8 border-b border-[#DDDCD3] bg-[#FFFFFF] shrink-0">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-mono font-bold text-[#527B7A] uppercase tracking-wider mb-0.5">
-              FIELD MOBILITY &amp; INCIDENT LOGISTICS
-            </div>
             <h1 className="text-2xl font-display font-bold text-[#293732] tracking-tight">
               Route Optimizer
             </h1>
             <p className="text-xs text-[#65736B] font-sans">
-              Urban cartography, road-network visit sequencing, and personnel dispatch planning.
+              Plan a crew&apos;s day: confirmed work orders in road-travel order, with arrival times, repair time and SLA checks, then send it to their phone.
             </p>
           </div>
-          <span className="text-xs font-mono font-semibold text-[#527B7A] bg-[#E9ECE6] px-3.5 py-1.5 rounded-xl border border-[#DDDCD3] shadow-sm">
-            Municipal Grid Active
-          </span>
         </div>
       </div>
 

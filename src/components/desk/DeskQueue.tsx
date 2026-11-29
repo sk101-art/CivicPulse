@@ -9,6 +9,7 @@ import { RepairWindowBadge } from './RepairWindowBadge';
 import { Status, Band } from '@prisma/client';
 import { useGeoContext } from '@/context/GeoContext';
 import { subscribeIssueUpdates } from '@/lib/map/statusPresentation';
+import { formatDisplayId } from '@/lib/issues/displayId';
 
 interface DeskQueueProps {
   initialIssues: DeskIssueItem[];
@@ -43,14 +44,7 @@ const BAND_STYLES: Record<string, string> = {
   LOW: 'bg-[#FAF9F5] text-[#929B92] border-[#E5E9E3]',
 };
 
-function formatIssueId(id: string): string {
-  if (id.startsWith('CP-')) return id;
-  const digits = id.replace(/\D/g, '');
-  if (digits.length >= 4) {
-    return `CP-${digits.slice(-4)}`;
-  }
-  return `CP-${id.slice(0, 4).toUpperCase()}`;
-}
+const formatIssueId = formatDisplayId;
 
 function formatLocationLabel(address?: string | null, lat?: number, lng?: number): string {
   if (!address || address.toLowerCase() === 'bengaluru' || address.toLowerCase().includes('pending') || address.includes('Report Location')) {
