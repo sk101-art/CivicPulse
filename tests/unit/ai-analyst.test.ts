@@ -79,6 +79,9 @@ describe("Phase 4: AI Analyst (Desk Co-pilot: Gemini → Groq → Rules)", () =>
 
       vi.spyOn(tomtomModule, "getFlowSegment").mockResolvedValue(null as any);
       vi.spyOn(prisma.aiRun, "findFirst").mockResolvedValue(null as any);
+      vi.spyOn(prisma.apiUsage, "findUnique").mockResolvedValue(null as any);
+      vi.spyOn(prisma.apiUsage, "upsert").mockResolvedValue({} as any);
+      vi.spyOn(prisma, "$transaction").mockResolvedValue([] as any);
 
       const output = {
         summary: "Recorded deterioration estimate 80/100; expected days to worsen 14.",

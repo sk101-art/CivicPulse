@@ -30,3 +30,6 @@ Always apply, together with `civicpulse.md`. Where they conflict, this file wins
 
 ## Budget (Hard Constraint)
 17. **Zero-budget constraint (₹0):** This project must cost ₹0. Never introduce a paid service, a paid tier, or a service that bills on overage. If a card provider's free tier cannot do the job, say so and propose a free alternative rather than assuming an upgrade.
+
+## Testing
+18. A test must never depend on accumulated rows in the shared test database. Mock quota and usage counters.
