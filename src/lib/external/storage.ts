@@ -80,6 +80,7 @@ export async function uploadEvidencePhoto({
   const { sha256 } = validatePhoto(buffer, mimeType);
 
   const ext = mimeType === "image/webp" ? "webp" : "jpg";
+  const path = `issues/${issueId}/${reportId}.${ext}`;
   const originalPath = `originals/issues/${issueId}/${reportId}.${ext}`;
   const derivativePath = `public/issues/${issueId}/${reportId}.jpg`;
   const bucket = env.SUPABASE_EVIDENCE_BUCKET || "evidence";
@@ -150,29 +151,30 @@ export async function uploadEvidencePhoto({
     return {
       url: urlData.publicUrl,
       photoSha256: sha256,
-      path: derivativePath,
+      path,
       originalPath,
       derivativePath,
       derivativeUrl: urlData.publicUrl,
       exifStripped,
-      sizeBytes: buffer.length + derivativeBuf.length,
+      sizeBytes: buffer.length,
       mimeType,
     };
   }
 
   // Test mode or keys-later mode: construct the standard Supabase public object URL
   const syntheticHost = supabaseUrl || "https://ofkshdculpzvqergntcs.supabase.co";
-  const publicUrl = `${syntheticHost}/storage/v1/object/public/${bucket}/${derivativePath}`;
+  const publicUrl = `${syntheticHost}/storage/v1/object/public/${bucket}/${path}`;
+  const derivUrl = `${syntheticHost}/storage/v1/object/public/${bucket}/${derivativePath}`;
 
   return {
     url: publicUrl,
     photoSha256: sha256,
-    path: derivativePath,
+    path,
     originalPath,
     derivativePath,
-    derivativeUrl: publicUrl,
+    derivativeUrl: derivUrl,
     exifStripped,
-    sizeBytes: buffer.length + derivativeBuf.length,
+    sizeBytes: buffer.length,
     mimeType,
   };
 }

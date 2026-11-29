@@ -11,34 +11,21 @@ import {
   isWhatsAppActive,
   sendWhatsAppTemplate,
 } from "@/lib/external/whatsapp";
+import { getHourIST, startOfDayIST } from "@/lib/time/ist";
 
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 const BATCH_SIZE = 100;
 
 export function getIstHour(now: Date = new Date()): number {
-  const ist = new Date(now.getTime() + IST_OFFSET_MS);
-  return ist.getUTCHours();
+  return getHourIST(now);
 }
 
 export function isQuietHoursIST(now: Date = new Date()): boolean {
-  const hour = getIstHour(now);
+  const hour = getHourIST(now);
   return hour >= 21 || hour < 8;
 }
 
-export function startOfDayIST(now: Date = new Date()): Date {
-  const ist = new Date(now.getTime() + IST_OFFSET_MS);
-  const utcMidnightOfIstDay = Date.UTC(
-    ist.getUTCFullYear(),
-    ist.getUTCMonth(),
-    ist.getUTCDate(),
-    0,
-    0,
-    0,
-    0
-  );
-  return new Date(utcMidnightOfIstDay - IST_OFFSET_MS);
-}
+export { startOfDayIST };
 
 const EXEMPT_FROM_QUIET_HOURS = new Set<string>([
   "CREW_ASSIGNED",
