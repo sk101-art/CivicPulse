@@ -1,4 +1,6 @@
 import { withAuth } from "@/lib/api/auth";
+import { formatDateIST, formatTimeIST } from "@/lib/time/ist";
+import { PLANNED_VISIT_PREFIX } from "@/lib/issues/timeline";
 import { parseJson } from "@/lib/api/validate";
 import { apiError, formatSafeApiError } from "@/lib/api/errors";
 import { prisma } from "@/lib/db/prisma";
@@ -52,6 +54,13 @@ const dispatchSchema = z.object({
     .optional(),
 });
 
+/** Citizen-facing assignment note. The planned visit is an estimate from the route plan. */
+function assignmentNote(name: string, role: string | null, arriveAt: string | null): string {
+  const who = `Assigned to ${name}${role ? ` (${role})` : ""} on a planned field route.`;
+  if (!arriveAt || Number.isNaN(Date.parse(arriveAt))) return who;
+  return `${who} ${PLANNED_VISIT_PREFIX}around ${formatTimeIST(arriveAt)}, ${formatDateIST(arriveAt)} (estimate; can shift with traffic and earlier jobs).`;
+}
+
 /**
  * GET /api/desk/dispatch
  * Returns recent confirmed dispatch route plans from SavedRoute.
@@ -104,6 +113,9 @@ export async function POST(req: Request) {
 
     // Deduplicate while preserving stop order
     const orderedIds = Array.from(new Set(issueIds));
+    const plannedArrival = new Map<string, string>(
+      (plan?.stops ?? []).filter((st) => st.arriveAt).map((st) => [st.id, st.arriveAt as string])
+    );
 
     const personnel = await prisma.personnel.findUnique({
       where: { id: personnelId },
@@ -183,7 +195,9 @@ export async function POST(req: Request) {
             action: "ASSIGN_PERSONNEL",
             fromStatus: issue.status,
             toStatus: nextStatus,
-            note: `Route dispatch (Stop #${idx + 1} of ${orderedIds.length}) assigned to ${personnel.name} (${personnel.role})`,
+            // This note is shown to the citizen on their report, so it says what they need to know
+            // (who, and roughly when) rather than desk route internals.
+            note: assignmentNote(personnel.name, personnel.role, plannedArrival.get(issue.id) ?? null),
           },
         });
 

@@ -1,5 +1,9 @@
 import { formatDateTimeIST } from "@/lib/time/ist";
+
 import { EvidenceRole, Status } from "@prisma/client";
+
+/** Marks the planned-visit sentence in a dispatch note, so the citizen timeline can show it. */
+export const PLANNED_VISIT_PREFIX = "Planned visit: ";
 
 export const TIME_NOT_RECORDED = "Time not recorded";
 
@@ -91,10 +95,24 @@ export function buildIssueTimelineAndDetails(
         (a.action === "DESK_STATUS_CHANGE" && targetStatus && a.toStatus === targetStatus)
     );
 
-  const assignAction = findAction(
-    ["ASSIGN_AGENCY", "REASSIGN_AGENCY", "ASSIGN_PERSONNEL", "CONFIRM"],
-    "ASSIGNED"
-  );
+  // The assignment a citizen sees is the most recent dispatch, not the first one, and a desk
+  // CONFIRM is not an assignment (it only says the report is real). Older data where CONFIRM
+  // itself moved the issue to ASSIGNED is still honoured as a last resort.
+  const latestAction = (names: string[], targetStatus?: string) => {
+    for (let i = actions.length - 1; i >= 0; i--) {
+      const a = actions[i];
+      if (names.includes(a.action) || (a.action === "DESK_STATUS_CHANGE" && targetStatus && a.toStatus === targetStatus)) return a;
+    }
+    return undefined;
+  };
+  const assignAction =
+    latestAction(["ASSIGN_PERSONNEL", "ASSIGN_AGENCY", "REASSIGN_AGENCY"], "ASSIGNED") ??
+    actions.find((a) => a.action === "CONFIRM" && a.toStatus === "ASSIGNED");
+  const plannedVisit = (() => {
+    const note = assignAction?.action === "ASSIGN_PERSONNEL" ? assignAction.note : null;
+    const at = note ? note.indexOf(PLANNED_VISIT_PREFIX) : -1;
+    return at >= 0 && note ? note.slice(at).replace(/\s*\(estimate[^)]*\)\.?$/, "").trim() : null;
+  })();
   const startWorkAction = findAction(["START_WORK"], "IN_PROGRESS");
   const claimAction = findAction(["CLAIM_FIX"], "CLAIMED_FIXED");
   const verifyAction = findAction(["VERIFY_FIX", "AUDIT_VERIFIED"], "VERIFIED_FIXED");
@@ -216,7 +234,7 @@ export function buildIssueTimelineAndDetails(
       title: "Assigned to Agency",
       timestamp: assignTime,
       subtitle: isAssignedOrBeyond
-        ? `Assigned to: ${assignedTarget}`
+        ? `Assigned to: ${assignedTarget}${plannedVisit ? ` · ${plannedVisit} (estimate)` : ""}`
         : "Awaiting agency or personnel assignment",
       status: isAssignedOrBeyond ? "completed" : "current",
     },

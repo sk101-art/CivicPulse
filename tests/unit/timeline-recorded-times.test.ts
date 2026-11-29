@@ -63,4 +63,28 @@ describe("Issue timeline uses only recorded event times", () => {
     );
     expect(details.auditLogs.map((l) => l.actorName)).toEqual(["Citizen", "Citizen", "Municipal Desk", "System"]);
   });
+
+  it("shows the citizen the latest crew dispatch and its planned visit, not the desk confirmation", () => {
+    const confirmedAt = new Date("2026-11-29T04:00:00.000Z");
+    const firstDispatch = new Date("2026-11-29T05:00:00.000Z");
+    const redispatch = new Date("2026-11-29T07:30:00.000Z");
+    const details = buildIssueTimelineAndDetails(
+      {
+        id: "iss-4",
+        status: Status.ASSIGNED,
+        createdAt: created,
+        reports: [{ id: "r1", userId: "citizen-1", role: EvidenceRole.REPORT, createdAt: created }],
+        actions: [
+          { id: "a1", action: "CONFIRM", actorId: "desk-a", toStatus: "CONFIRMED", createdAt: confirmedAt },
+          { id: "a2", action: "ASSIGN_PERSONNEL", actorId: "desk-a", toStatus: "ASSIGNED", createdAt: firstDispatch,
+            note: "Assigned to Ravi (Drainage Technician) on a planned field route." },
+          { id: "a3", action: "ASSIGN_PERSONNEL", actorId: "desk-a", toStatus: "ASSIGNED", createdAt: redispatch,
+            note: "Assigned to Arjun Patel (Drainage Technician) on a planned field route. Planned visit: around 02:40 pm, 29 Nov 2026 (estimate; can shift with traffic and earlier jobs)." },
+        ],
+      },
+      "Reporter"
+    );
+    expect(details.timelineSteps[1].timestamp).toBe(formatDateTimeIST(redispatch));
+    expect(details.timelineSteps[1].subtitle).toContain("Planned visit: around 02:40 pm, 29 Nov 2026 (estimate)");
+  });
 });

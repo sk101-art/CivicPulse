@@ -115,7 +115,7 @@ describe("Page 4 — Route Optimizer & Dispatch Integration", () => {
       1,
       expect.objectContaining({
         data: expect.objectContaining({
-          note: expect.stringContaining("Stop #1 of 2"),
+          note: expect.stringMatching(/^Assigned to .+ on a planned field route\./),
         }),
       })
     );
