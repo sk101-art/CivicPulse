@@ -32,6 +32,7 @@ export const authOptions: NextAuthOptions = {
         // 2. Fetch User from trusted database record
         const user = await prisma.user.findFirst({
           where: { email: { equals: email, mode: "insensitive" } },
+          include: { personnel: { select: { active: true } } },
         });
 
         // Use generic failure if user not found or has no password hash
@@ -39,8 +40,8 @@ export const authOptions: NextAuthOptions = {
           return null;
         }
 
-        // Check if account has been suspended or deactivated
-        if (user.isActive === false) {
+        // Check if account has been suspended or deactivated (or linked crew personnel disabled)
+        if (user.isActive === false || (user.role === "FIELD" && user.personnel && !user.personnel.active)) {
           throw new Error("ACCOUNT_INACTIVE");
         }
 
@@ -54,12 +55,12 @@ export const authOptions: NextAuthOptions = {
         await clearLoginAttempts(email);
 
         // 4. Strict Role & Portal Verification (Server-Side Enforced)
-        // Never allow a staff account through citizen portal or citizen account through staff portal
+        // Never allow a staff/crew account through citizen portal or citizen account through staff portal
         if (portal === "CITIZEN" && user.role !== "CITIZEN") {
           throw new Error("STAFF_ACCOUNT_ON_CITIZEN_PORTAL");
         }
 
-        if (portal === "STAFF" && user.role !== "AUTHORITY") {
+        if (portal === "STAFF" && user.role !== "AUTHORITY" && user.role !== "FIELD") {
           throw new Error("CITIZEN_ACCOUNT_ON_STAFF_PORTAL");
         }
 
@@ -67,6 +68,7 @@ export const authOptions: NextAuthOptions = {
           id: user.id,
           email: user.email,
           role: user.role,
+          mustChangePassword: user.mustChangePassword,
         };
       },
     }),
@@ -76,17 +78,30 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.role = user.role;
         token.id = user.id;
+        token.mustChangePassword = Boolean(user.mustChangePassword);
       }
       if (token.id) {
         const account = await prisma.user.findUnique({
           where: { id: String(token.id) },
-          select: { isActive: true, role: true, passwordHash: true },
+          select: {
+            isActive: true,
+            role: true,
+            passwordHash: true,
+            mustChangePassword: true,
+            personnel: { select: { active: true } },
+          },
         });
         const version = account ? createHash("sha256").update(account.passwordHash).digest("hex") : null;
         if (user && version) token.passwordVersion = version;
-        if (!account?.isActive || account.role !== token.role || token.passwordVersion !== version) {
+        if (
+          !account?.isActive ||
+          (account.role === "FIELD" && account.personnel && !account.personnel.active) ||
+          account.role !== token.role ||
+          token.passwordVersion !== version
+        ) {
           throw new Error("SESSION_REVOKED");
         }
+        token.mustChangePassword = account.mustChangePassword;
       }
       return token;
     },
@@ -94,6 +109,7 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         session.user.role = token.role;
         session.user.id = token.id;
+        session.user.mustChangePassword = Boolean(token.mustChangePassword);
       }
       return session;
     },

@@ -158,8 +158,18 @@ export async function PATCH(
           ...(contact !== undefined ? { contact } : {}),
           ...(active !== undefined ? { active } : {}),
         },
-        include: ASSIGNMENT_ISSUE_INCLUDE,
+        include: {
+          ...ASSIGNMENT_ISSUE_INCLUDE,
+          user: { select: { email: true } },
+        },
       });
+
+      if (active !== undefined && existing.userId) {
+        await tx.user.update({
+          where: { id: existing.userId },
+          data: { isActive: active },
+        });
+      }
 
       const action =
         active !== undefined && active !== existing.active

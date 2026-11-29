@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     const user = await prisma.user.findUnique({ where: { id: auth.user.id } });
     if (!user?.isActive || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) return NextResponse.json({ error: "Current password is incorrect." }, { status: 400 });
     if (parsed.data.currentPassword === parsed.data.newPassword) return NextResponse.json({ error: "Choose a different password." }, { status: 400 });
-    await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 12) } });
+    await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 12), mustChangePassword: false } });
     await clearLoginAttempts(identifier);
     return NextResponse.json({ changed: true });
   } catch {

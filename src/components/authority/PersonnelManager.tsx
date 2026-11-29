@@ -13,6 +13,8 @@ import {
   Search,
   Briefcase,
   RefreshCw,
+  KeyRound,
+  ShieldOff,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import type { EnrichedPersonnel } from '@/lib/desk/personnelData';
@@ -57,6 +59,12 @@ export function PersonnelManager({ initialPersonnels }: PersonnelManagerProps) {
   const [loading, setLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [crewLoginBusyId, setCrewLoginBusyId] = useState<string | null>(null);
+  const [createdCrewCreds, setCreatedCrewCreds] = useState<{
+    name: string;
+    email: string;
+    temporaryPassword: string;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -289,6 +297,65 @@ export function PersonnelManager({ initialPersonnels }: PersonnelManagerProps) {
     }
   };
 
+  const handleCreateCrewLogin = async (p: Personnel) => {
+    setCrewLoginBusyId(p.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setCreatedCrewCreds(null);
+    try {
+      const res = await fetch(`/api/personnels/${p.id}/crew-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to create crew login');
+      }
+      setPersonnels((prev) =>
+        prev.map((item) =>
+          item.id === p.id ? { ...item, userId: data.userId, userEmail: data.email } : item
+        )
+      );
+      setCreatedCrewCreds({
+        name: p.name,
+        email: data.email,
+        temporaryPassword: data.temporaryPassword,
+      });
+      setSuccessMsg(`Created crew login for ${p.name}. Copy the one-time password below.`);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create crew login');
+    } finally {
+      setCrewLoginBusyId(null);
+    }
+  };
+
+  const handleDisableCrewLogin = async (p: Personnel) => {
+    setCrewLoginBusyId(p.id);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await fetch(`/api/personnels/${p.id}/crew-login`, {
+        method: 'DELETE',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to disable crew login');
+      }
+      setPersonnels((prev) =>
+        prev.map((item) =>
+          item.id === p.id ? { ...item, active: false, dutyStatus: 'Inactive' } : item
+        )
+      );
+      setSuccessMsg(`Disabled crew login for ${p.name}.`);
+      notifyIssueUpdated();
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to disable crew login');
+    } finally {
+      setCrewLoginBusyId(null);
+    }
+  };
+
   const activeCountTotal = filteredPersonnels.filter((p) => p.active).length;
   const hasFilters = roleFilter !== 'ALL' || statusFilter !== 'ALL' || searchQuery.trim() !== '';
 
@@ -356,6 +423,33 @@ export function PersonnelManager({ initialPersonnels }: PersonnelManagerProps) {
           </div>
           <button type="button" onClick={() => setSuccessMsg(null)} className="text-[#537C60] hover:opacity-75">
             <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+      {createdCrewCreds && (
+        <div
+          data-testid="crew-login-credentials"
+          className="p-4 rounded-xl bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#78350F] flex items-start justify-between gap-3"
+        >
+          <div className="space-y-1">
+            <div className="font-semibold">
+              One-time crew credentials for {createdCrewCreds.name} (shown once):
+            </div>
+            <div className="font-mono">
+              Email: <span data-testid="crew-login-email">{createdCrewCreds.email}</span>
+            </div>
+            <div className="font-mono">
+              Temporary password:{' '}
+              <span data-testid="crew-login-password">{createdCrewCreds.temporaryPassword}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCreatedCrewCreds(null)}
+            className="text-[#78350F] hover:opacity-75"
+            aria-label="Dismiss credentials"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -535,6 +629,37 @@ export function PersonnelManager({ initialPersonnels }: PersonnelManagerProps) {
                       {/* Action Icons */}
                       <td className="py-4 px-6 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {!p.userId ? (
+                            <button
+                              type="button"
+                              disabled={crewLoginBusyId === p.id}
+                              onClick={() => void handleCreateCrewLogin(p)}
+                              data-testid={`create-crew-login-${p.id}`}
+                              className="p-1.5 rounded-lg bg-[#FFFFFF] border border-[#DDDCD3] text-[#65736B] hover:text-[#355858] hover:border-[#355858] transition-all shadow-[0_1px_2px_rgba(0,0,0,0.04)] cursor-pointer disabled:opacity-40"
+                              title="Create crew login"
+                            >
+                              {crewLoginBusyId === p.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <KeyRound className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          ) : p.active ? (
+                            <button
+                              type="button"
+                              disabled={crewLoginBusyId === p.id}
+                              onClick={() => void handleDisableCrewLogin(p)}
+                              data-testid={`disable-crew-login-${p.id}`}
+                              className="p-1.5 rounded-lg bg-[#FFFFFF] border border-[#DDDCD3] text-[#65736B] hover:text-[#B76F60] hover:border-[#B76F60] transition-all shadow-[0_1px_2px_rgba(0,0,0,0.04)] cursor-pointer disabled:opacity-40"
+                              title="Disable crew login"
+                            >
+                              {crewLoginBusyId === p.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <ShieldOff className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => void openProfile(p)}

@@ -1,5 +1,5 @@
 # Progress ledger
-Current task: G02 · Field crew logins (G01 DONE)
+Current task: G03 · Crew screen (phone-first) (G02 DONE)
 
 > Keys-later mode: see docs/plan/KEYS_LATER.md
 
@@ -2825,3 +2825,30 @@ Current task: G02 · Field crew logins (G01 DONE)
   (Only the 3 baseline seed-auth.test.ts failures)
   ```
 - Notes for the next task: Proceed to G02 (`Field crew logins`). Check `prisma/schema.prisma` (`enum Role`, `Personnel`, `User`, `ActionLog`), `src/lib/auth.ts`, `src/lib/api/auth.ts`, `src/middleware.ts` / `proxy.ts`, and `PersonnelManager.tsx`.
+
+### G02 · Field crew logins · 2026-11-29
+- Changed: `prisma/schema.prisma`, `prisma/migrations/20261129143000_g02_field_crew_logins/migration.sql`, `src/types/next-auth.d.ts`, `src/lib/auth.ts`, `src/lib/api/auth.ts`, `src/app/api/account/password/route.ts`, `src/app/api/personnels/[id]/route.ts`, `src/app/api/personnels/[id]/crew-login/route.ts`, `src/lib/desk/personnelData.ts`, `src/components/authority/PersonnelManager.tsx`, `src/app/(auth)/login/staff/page.tsx`, `src/app/account/security/page.tsx`, `src/app/crew/page.tsx`, `src/components/layout/GlobalHeader.tsx`, `tests/unit/crew-login-guards.test.ts`, `tests/e2e/crew-login.spec.ts`
+- Verified against docs/code: `prisma/schema.prisma`, `src/lib/auth.ts`, `src/lib/api/auth.ts`, `src/app/api/account/password/route.ts`, `src/app/account/security/page.tsx`, `src/components/layout/GlobalHeader.tsx`.
+- Migration SQL (`prisma/migrations/20261129143000_g02_field_crew_logins/migration.sql`):
+  - `ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'FIELD';`
+  - `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false;`
+  - `ALTER TABLE "Personnel" ADD COLUMN IF NOT EXISTS "userId" TEXT;` + unique index + FK to `User(id)`.
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129143000_g02_field_crew_logins` -> All migrations have been successfully applied.
+
+  $ npx vitest run tests/unit/crew-login-guards.test.ts
+  Test Files  1 passed (1) | Tests  2 passed (2)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 61 problems (0 errors, 61 warnings)
+
+  $ npx playwright test tests/e2e/crew-login.spec.ts
+  1 passed (1.7m) [includes next build --webpack]
+
+  $ npm test
+  Test Files  1 failed | 109 passed (110) | Tests  3 failed | 601 passed (604)
+  (Only the 3 baseline seed-auth.test.ts failures)
+  ```
+- Notes for the next task: Proceed to G03 (`Crew screen (phone-first)`), followed by **Gate A**. Check `src/lib/issues/stateMachine.ts`, `src/lib/issues/timeline.ts`, `src/app/api/desk/route-plan/route.ts`, and citizen capture / offline outbox components.

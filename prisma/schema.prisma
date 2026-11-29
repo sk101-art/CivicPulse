@@ -9,6 +9,7 @@ datasource db {
 enum Role {
   CITIZEN
   AUTHORITY
+  FIELD
 }
 
 enum Tier {
@@ -111,19 +112,21 @@ enum SegmentEventType {
 }
 
 model User {
-  id             String          @id @default(cuid())
-  email          String          @unique
-  role           Role            @default(CITIZEN)
-  isActive       Boolean         @default(true)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  passwordHash   String
-  name           String?
-  citizenProfile CitizenProfile?
-  comments       Comment[]
-  auditTasks     AuditTask[]
-  auditVotes     AuditVote[]
-  auditorScore   AuditorScore?
+  id                 String          @id @default(cuid())
+  email              String          @unique
+  role               Role            @default(CITIZEN)
+  isActive           Boolean         @default(true)
+  mustChangePassword Boolean         @default(false)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  passwordHash       String
+  name               String?
+  citizenProfile     CitizenProfile?
+  personnel          Personnel?
+  comments           Comment[]
+  auditTasks         AuditTask[]
+  auditVotes         AuditVote[]
+  auditorScore       AuditorScore?
 }
 
 model StaffInvitation {
@@ -489,6 +492,8 @@ model Personnel {
   role        String
   contact     String
   active      Boolean      @default(true)
+  userId      String?      @unique
+  user        User?        @relation(fields: [userId], references: [id])
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   assignments Assignment[]

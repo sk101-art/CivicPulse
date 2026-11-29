@@ -10,7 +10,7 @@ import { GeoContextSelector } from '@/components/layout/GeoContextSelector';
 import { NotificationCenter } from '@/components/layout/NotificationCenter';
 
 interface GlobalHeaderProps {
-  role?: 'CITIZEN' | 'AUTHORITY';
+  role?: 'CITIZEN' | 'AUTHORITY' | 'FIELD';
   className?: string;
 }
 
@@ -19,6 +19,7 @@ export function GlobalHeader({ role = 'CITIZEN', className = '' }: GlobalHeaderP
 
   // Determine current page badge or title for subtle breadcrumb
   const getPageContext = () => {
+    if (pathname.startsWith('/crew')) return 'Field Crew';
     if (pathname.includes('/citizen/dashboard')) return 'Citizen Dashboard';
     if (pathname.includes('/citizen/report')) return 'Report Defect';
     if (pathname.includes('/citizen/audit')) return 'Repair Verification';
