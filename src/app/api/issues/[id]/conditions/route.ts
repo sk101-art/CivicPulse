@@ -26,6 +26,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       where: { id },
       select: {
         id: true,
+        status: true,
         priority: true,
         band: true,
         bandOverride: true,
@@ -65,6 +66,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json(
       {
         priority: {
+          status: issue.status,
           pi: issue.priority,
           band: issue.band,
           bandOverride: issue.bandOverride,

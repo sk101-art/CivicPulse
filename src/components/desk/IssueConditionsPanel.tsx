@@ -21,7 +21,7 @@ interface Breakdown {
 
 interface ConditionsData {
   priority: {
-    pi: number; band: string; bandOverride: string | null; bandOverrideNote: string | null;
+    status?: string; pi: number; band: string; bandOverride: string | null; bandOverrideNote: string | null;
     breakdown: Breakdown | null; text: string | null;
   };
   traffic: {
@@ -157,7 +157,11 @@ function PrioritySection({ data }: { data: ConditionsData['priority'] }) {
           {b.eventMultiplier && b.eventMultiplier !== 1 ? ` × event ${b.eventMultiplier.toFixed(2)}` : ''} (rain raises it only for water-sensitive categories)
         </li>
         {b.awaitingConfirmation && (
-          <li className="text-[#9A6A2E]">Provisional: the report awaits desk confirmation, so the overdue minimum is not applied and no repair SLA runs yet.</li>
+          <li className="text-[#9A6A2E]">
+            {data.status === 'REJECTED'
+              ? 'Rejected by the desk: no repair SLA runs and the overdue minimum is not applied.'
+              : 'Provisional: the report awaits desk confirmation, so the overdue minimum is not applied and no repair SLA runs yet.'}
+          </li>
         )}
         {b.isFloorApplied && <li className="text-[#B76F60]">Open more than 2× its SLA, so the index was raised to the minimum of {PRIORITY_CONFIG.ageFloorMinPi}.</li>}
         {b.photoEvidenceUnverified && (
@@ -247,6 +251,7 @@ function RainChart({ weather, nowMs }: { weather: ConditionsData['weather']; now
   }
   const W = 560, H = 120, padB = 16, padT = 8;
   const dry = weather.totalRainMm === 0;
+  const maxChance = Math.max(...weather.hours.map((h) => h.precipProb));
   // With no rain forecast, plot the chance of rain (0–100%) instead of empty millimetre bars.
   const value = (h: ConditionsData['weather']['hours'][number]) => (dry ? h.precipProb : h.precipMm);
   const max = dry ? 100 : Math.max(2, ...weather.hours.map((h) => h.precipMm));
@@ -258,7 +263,9 @@ function RainChart({ weather, nowMs }: { weather: ConditionsData['weather']; now
       <figcaption className="text-[11px] text-[#65736B]">
         Open-Meteo hourly forecast for {place} ·{' '}
         {dry
-          ? `no rain forecast in the stored ${n} hours; bars show the chance of rain (0–100%)`
+          ? maxChance > 0
+            ? `no rain forecast in the stored ${n} hours; bars show the chance of rain (0–100%)`
+            : `forecast for the stored ${n} hours`
           : `${weather.totalRainMm} mm over the stored ${n} hours (bar scale 0–${max.toFixed(1)} mm)`}
         {weather.fetchedAt && ` · fetched ${formatDateTimeIST(weather.fetchedAt)}`}
       </figcaption>
@@ -267,6 +274,12 @@ function RainChart({ weather, nowMs }: { weather: ConditionsData['weather']; now
           <AlertTriangle className="w-3 h-3" /> Forecast is {Math.round(fetchedAgeH)} hours old; it is behind the hourly refresh.
         </p>
       )}
+      {dry && maxChance === 0 ? (
+        <p data-testid="rain-none" className="text-[#293732] bg-[#FAF9F5] border border-[#DDDCD3] rounded-xl p-3">
+          No rain expected: 0 mm and a 0% chance of rain in every stored hour, so rain adds nothing to the priority.
+          Temperature {Math.min(...weather.hours.map((h) => h.tempC)).toFixed(0)}–{Math.max(...weather.hours.map((h) => h.tempC)).toFixed(0)}°C.
+        </p>
+      ) : (
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="72-hour rain forecast">
         {weather.hours.map((h, i) => {
           const bh = (value(h) / max) * (H - padB - padT);
@@ -285,6 +298,7 @@ function RainChart({ weather, nowMs }: { weather: ConditionsData['weather']; now
           ) : null
         )}
       </svg>
+      )}
       <p className="text-[11px] text-[#65736B]">
         CivicPulse stores forecasts, not measured rainfall, so forecast accuracy cannot be checked yet.
       </p>
