@@ -46,6 +46,8 @@ const KEYS = [
   "VAPID_SUBJECT",
   "JOB_SECRET",
   "APP_TIMEZONE",
+  "SENTRY_DSN",
+  "NEXT_PUBLIC_SENTRY_DSN",
 ];
 
 console.log("=== CivicPulse Environment Key Check ===");

@@ -31,6 +31,8 @@ const serverSchema = z.object({
   VAPID_SUBJECT: z.string().default("mailto:you@example.com"),
   JOB_SECRET: z.string().optional(),
   APP_TIMEZONE: z.string().default("Asia/Kolkata"),
+  SENTRY_DSN: z.string().optional(),
+  NEXT_PUBLIC_SENTRY_DSN: z.string().optional(),
 });
 
 const strictRequiredKeys = [

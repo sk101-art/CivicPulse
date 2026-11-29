@@ -1,5 +1,5 @@
 # Progress ledger
-Current task: G01 · Reliability: monitoring, pooling, cron (G00 DONE)
+Current task: G02 · Field crew logins (G01 DONE)
 
 > Keys-later mode: see docs/plan/KEYS_LATER.md
 
@@ -2757,6 +2757,7 @@ Current task: G01 · Reliability: monitoring, pooling, cron (G00 DONE)
 ## Blocked (needs Sujay)
 - Human-only items from `PLAN_V3.md` Section 6 (not touched by agent).
 - Note: `DIRECT_DATABASE_URL` and `DIRECT_DATABASE_URL_TEST` share the same Supabase host (`share_host: yes`), isolated by `schema=public` vs `schema=test`.
+- `[USER INPUT]` (G01): Add `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` to `.env.local` and Vercel when ready; enable `pg_cron` and `pg_net` in Supabase, add Vault secrets (`civicpulse_app_url`, `civicpulse_job_secret`), and set up an uptime monitor on `/api/health` per `docs/agent/RUNBOOK_CRON.md`.
 
 ## Done
 
@@ -2792,3 +2793,35 @@ Current task: G01 · Reliability: monitoring, pooling, cron (G00 DONE)
   ```
 - Section 2 verification: Corrected `RoadSegment` -> `Issue` for `warrantyUntil`, `contractorName`, `tenderId`, `liabilityClauseRef`; logged in `DECISIONS.md`.
 - Notes for the next task: Proceed to G01 (`Reliability: monitoring, pooling, cron`). Verify `@sentry/nextjs` docs for Next.js 16 App Router before installing.
+
+### G01 · Reliability: monitoring, pooling, cron · 2026-11-29
+- Changed: `package.json`, `package-lock.json`, `src/lib/env.ts`, `src/lib/db/prisma.ts`, `next.config.ts`, `src/app/global-error.tsx`, `src/instrumentation.ts`, `src/instrumentation-client.ts`, `sentry.common.ts`, `sentry.server.config.ts`, `sentry.edge.config.ts`, `prisma/migrations/20261129141000_g01_supabase_cron/migration.sql`, `docs/agent/RUNBOOK_CRON.md`, `scripts/check-keys.ts`, `.github/workflows/jobs.yml`, `.env.example`, `tests/unit/prisma-pooling.test.ts`
+- Verified against docs/types: `@sentry/nextjs@11.20.0` (`build/types/index.types.d.ts`, `build/types/config/index.d.ts`, `build/types/config/types.d.ts`, `build/types/common/captureRequestError.d.ts`, `build/types/client/index.d.ts`), `src/app/api/jobs/[name]/route.ts` (`x-job-secret` header).
+- Migration SQL (`prisma/migrations/20261129141000_g01_supabase_cron/migration.sql`):
+  - Idempotent `DO $$ ... $$` block that no-ops if `pg_cron`, `pg_net`, or `vault.decrypted_secrets` (`civicpulse_app_url`, `civicpulse_job_secret`) are absent; otherwise unschedules and schedules all 10 jobs (`sla-check`, `ai-queue`, `weather`, `priority-recompute`, `durability`, `traffic-sample`, `traffic-profile`, `repair-windows`, `insights`, `ai-assess`) via `net.http_post` with `x-job-secret`.
+- Checks run:
+  ```
+  $ PRISMA_TARGET=test npx prisma migrate deploy
+  18 migrations found in prisma/migrations
+  Applying migration `20261129141000_g01_supabase_cron` -> All migrations have been successfully applied.
+
+  $ npm run check:keys
+  SENTRY_DSN: NOT SET | NEXT_PUBLIC_SENTRY_DSN: NOT SET (22/30 keys set)
+
+  $ npx vitest run tests/unit/prisma-pooling.test.ts
+  Test Files  1 passed (1) | Tests  5 passed (5)
+
+  $ npm run lint
+  ✖ 61 problems (0 errors, 61 warnings)
+
+  $ npm run typecheck
+  tsc --noEmit (exit 0)
+
+  $ npx next build --webpack (without SENTRY_DSN) -> Compiled successfully, 29/29 static pages, exit 0
+  $ npx next build --webpack (with dummy SENTRY_DSN + NEXT_PUBLIC_SENTRY_DSN) -> Compiled successfully, 29/29 static pages, exit 0
+
+  $ npm test
+  Test Files  1 failed | 108 passed (109) | Tests  3 failed | 599 passed (602)
+  (Only the 3 baseline seed-auth.test.ts failures)
+  ```
+- Notes for the next task: Proceed to G02 (`Field crew logins`). Check `prisma/schema.prisma` (`enum Role`, `Personnel`, `User`, `ActionLog`), `src/lib/auth.ts`, `src/lib/api/auth.ts`, `src/middleware.ts` / `proxy.ts`, and `PersonnelManager.tsx`.

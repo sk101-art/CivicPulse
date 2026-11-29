@@ -1,5 +1,7 @@
 'use client'; // Error boundaries must be Client Components
 
+import * as Sentry from '@sentry/nextjs';
+import { useEffect } from 'react';
 import { ErrorFallback } from '@/components/ui/ErrorFallback';
 import './globals.css';
 
@@ -11,6 +13,12 @@ export default function GlobalError({
   error: Error & { digest?: string };
   unstable_retry: () => void;
 }) {
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
+      Sentry.captureException(error);
+    }
+  }, [error]);
+
   return (
     <html lang="en">
       <head>

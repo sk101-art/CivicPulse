@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "check:keys": "tsx scripts/check-keys.ts",
     "db:seed": "tsx prisma/seed.ts",
+    "db:test:migrate": "node -e \"require('child_process').execSync('npx prisma migrate deploy', {stdio:'inherit', env:{...process.env, PRISMA_TARGET:'test'}})\"",
+    "db:test:status": "node -e \"require('child_process').execSync('npx prisma migrate status', {stdio:'inherit', env:{...process.env, PRISMA_TARGET:'test'}})\"",
     "seed:demo": "tsx scripts/seed-demo.ts",
     "migrate:v1": "tsx scripts/migrate-v1-to-v2.ts",
     "test": "vitest run --fileParallelism=false",
@@ -22,6 +24,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
+    "@sentry/nextjs": "^11.20.0",
     "@supabase/supabase-js": "^2.118.0",
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.1.0",
