@@ -433,8 +433,8 @@ export function RouteOptimizerView({ initialReports }: { initialReports: IssueIt
     );
   };
 
-  const warnings = useMemo(() => {
-    if (!plan) return [] as string[];
+  const warnings: string[] = (() => {
+    if (!plan) return [];
     const w: string[] = [];
     const reassign = plan.stops.filter((s) => s.reassigns);
     const mismatch = plan.stops.filter((s) => s.skillMismatch);
@@ -443,7 +443,7 @@ export function RouteOptimizerView({ initialReports }: { initialReports: IssueIt
     if (reassign.length > 0) w.push(`${reassign.length} stop(s) are currently assigned to someone else and will be reassigned: ${reassign.map((s) => `${formatDisplayId(s.id)} (${s.assignedTo?.name})`).join(', ')}.`);
     if (mismatch.length > 0) w.push(`${activePersonnel?.role || 'This crew'} is not listed for: ${Array.from(new Set(mismatch.map((s) => prettyCategory(s.category)))).join(', ')}.`);
     return w;
-  }, [plan, activePersonnel]);
+  })();
 
   const copyMessage = async () => {
     if (!plan) return;
