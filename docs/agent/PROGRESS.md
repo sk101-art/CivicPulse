@@ -9,6 +9,7 @@ Current task: G06 · Escalation chain (G05 DONE)
 - `[USER INPUT]` G08: Review the RTI Act 2005 Section 6(1) application template in `src/lib/export/rti.ts`.
 - `[USER INPUT]` G09: Review the plain-English DPDP Act 2023 privacy policy page at `src/app/(public)/privacy/page.tsx` (`/privacy`).
 - `[USER INPUT]` G10: Have a native Kannada speaker review the drafted strings in `docs/agent/KANNADA_REVIEW.md` and `src/messages/kn.json` (`_needs_review: true`).
+- `[USER INPUT]` G11: Review/adjust the default material estimates per category and size band in `config/materials.ts`.
 
 ## Done
 
@@ -3000,3 +3001,17 @@ Current task: G06 · Escalation chain (G05 DONE)
   ```
 - Section 4 row ticked: #13.
 - Notes for the next task: Proceed to **G11 · Multi-crew planning, materials, work windows** (then **Gate C**). Note `[USER INPUT]` for `config/materials.ts` engineering quantities.
+
+### G11 · Multi-crew planning, materials, work windows · 2026-11-29
+- Changed: `config/materials.ts`, `config/workWindows.ts`, `src/lib/routing/multiCrew.ts`, `src/app/api/desk/route-plan/route.ts`, `src/components/desk/MultiCrewPanel.tsx`, `src/components/desk/RouteOptimizerView.tsx`, `tests/unit/multi-crew.test.ts`
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/multi-crew.test.ts
+  Test Files  1 passed (1) | Tests  4 passed (4)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 32/32 static pages, exit 0
+  ```
+- Section 4 rows ticked: #14, #15.
+- Notes for the next task: **Gate C** reached (`feat/v3-gaps -> v2`). After Gate C merge, proceed to **G12 · Pre-monsoon drain suggestions**, **G13 · Impact metrics and pilot kit**, and **G14 · Final verification (Gate D)**.
