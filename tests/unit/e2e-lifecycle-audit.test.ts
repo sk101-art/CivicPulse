@@ -183,6 +183,12 @@ describe("Complete End-to-End Integration Audit (Test Schema)", () => {
     auditor3Key = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     staffKey = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 
+    // Close issues left open by earlier runs of this suite so a new report cannot merge into one.
+    await prisma.issue.updateMany({
+      where: { address: { startsWith: "e2e-audit-" }, status: { notIn: [Status.VERIFIED_FIXED, Status.REJECTED] } },
+      data: { status: Status.REJECTED },
+    });
+
     await Promise.all([
       prisma.deviceKey.create({
         data: { userId: rep.id, publicJwk: reporterKey.publicKey.export({ format: "jwk" }) as any },
@@ -203,6 +209,11 @@ describe("Complete End-to-End Integration Audit (Test Schema)", () => {
   });
 
   afterAll(async () => {
+    // Issues cannot be deleted (their ActionLog is append-only), so close them: a REJECTED issue is
+    // excluded from duplicate matching and cannot absorb a later run's report within 40 m.
+    if (createdIssueIds.length > 0) {
+      await prisma.issue.updateMany({ where: { id: { in: createdIssueIds } }, data: { status: Status.REJECTED } });
+    }
     // ActionLog is append-only in PostgreSQL; clean up non-append-only test fixtures
     if (createdRouteIds.length > 0) {
       await prisma.savedRoute.deleteMany({ where: { id: { in: createdRouteIds } } });
