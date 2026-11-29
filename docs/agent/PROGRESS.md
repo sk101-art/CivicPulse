@@ -1,5 +1,5 @@
 # Progress ledger
-Current task: Gate B (awaiting PR feat/v3-gaps -> v2 merge) & G05 [DECISION]
+Current task: G06 · Escalation chain (G05 DONE)
 
 > Keys-later mode: see docs/plan/KEYS_LATER.md
 
@@ -2758,7 +2758,7 @@ Current task: Gate B (awaiting PR feat/v3-gaps -> v2 merge) & G05 [DECISION]
 - Human-only items from `PLAN_V3.md` Section 6 (not touched by agent).
 - Note: `DIRECT_DATABASE_URL` and `DIRECT_DATABASE_URL_TEST` share the same Supabase host (`share_host: yes`), isolated by `schema=public` vs `schema=test`.
 - `[USER INPUT]` (G01): Add `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` to `.env.local` and Vercel when ready; enable `pg_cron` and `pg_net` in Supabase, add Vault secrets (`civicpulse_app_url`, `civicpulse_job_secret`), and set up an uptime monitor on `/api/health` per `docs/agent/RUNBOOK_CRON.md`.
-- `[DECISION]` (G05): Choose Email provider (suggested: Resend) and WhatsApp provider (Meta WhatsApp Cloud API directly vs Indian BSP such as Gupshup). Continuing with unblocked card G07 in the meantime.
+- `[USER INPUT]` (G05): Run `npm run gen:vapid` and add `NEXT_PUBLIC_VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (and optional `RESEND_API_KEY`) to `.env.local` and Vercel. WhatsApp production stays disabled (`WHATSAPP_ENABLED=false`) until Meta Business Verification.
 
 ## Done
 
@@ -2909,3 +2909,24 @@ Current task: Gate B (awaiting PR feat/v3-gaps -> v2 merge) & G05 [DECISION]
   ```
 - Section 4 rows ticked: #8, #9.
 - Notes for the next task: **Gate B** reached (PR `feat/v3-gaps -> v2`), and **G05** is awaiting `[DECISION]` on Email provider (Resend?) and WhatsApp provider (Meta Cloud API vs Gupshup). Also `G11` (multi-crew planning) is unblocked if continuing before G05 decision.
+
+### G05 · Delivery channels · 2026-11-29
+- Changed: `.agents/rules/civicpulse-v3.md`, `docs/agent/ASSUMPTIONS.md`, `docs/agent/DECISIONS.md`, `docs/agent/RUNBOOK_CRON.md`, `docs/plan/PLAN_V3.md`, `docs/agent/WHATSAPP_TEMPLATES.md`, `package.json`, `package-lock.json`, `src/lib/env.ts`, `.env.example`, `scripts/check-keys.ts`, `src/lib/notifications/mask.ts`, `src/lib/external/webpush.ts`, `src/lib/external/email.ts`, `src/lib/external/whatsapp.ts`, `public/sw.js`, `src/app/api/notifications/push/route.ts`, `src/app/api/notifications/unsubscribe/route.ts`, `src/app/api/notifications/preferences/route.ts`, `src/components/settings/NotificationPreferencesForm.tsx`, `src/app/account/notifications/page.tsx`, `src/lib/jobs/notifications.ts`, `src/lib/jobs/runner.ts`, `prisma/migrations/20261129162000_g05_notifications_cron/migration.sql`, `tests/fixtures/notifications/*`, `tests/contract/notification-channels.test.ts`, `tests/unit/notifications-job.test.ts`, `tests/unit/jobs-route.test.ts`
+- Verified against docs/types: `web-push` (`@types/web-push`), Resend REST API (`POST /emails`, 100/day free tier), Meta WhatsApp Cloud API `v22.0` (`POST /{phone-number-id}/messages`), Sentry Developer (5,000 errors/mo) & UptimeRobot (50 monitors, 5m interval) free-tier limits recorded in `ASSUMPTIONS.md`.
+- Migration SQL (`prisma/migrations/20261129162000_g05_notifications_cron/migration.sql`): schedules `civicpulse-notifications` (`*/2 * * * *`) on Supabase `pg_cron` (safe no-op when `pg_cron`/`pg_net` absent).
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129162000_g05_notifications_cron` -> All migrations have been successfully applied.
+
+  $ npm run gen:vapid -> generated NEXT_PUBLIC_VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY
+
+  $ npx vitest run tests/contract/notification-channels.test.ts tests/unit/notifications-job.test.ts tests/unit/jobs-route.test.ts
+  Test Files  3 passed (3) | Tests  13 passed (13)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 29/29 static pages, exit 0
+  ```
+- Section 4 row ticked: #6.
+- Notes for the next task: Proceed to G06 (`Escalation chain`). Note G06 has `[USER INPUT]` for real pilot ward escalation contacts (seed placeholder contacts with `isSeed: true` and provide desk management UI).

@@ -27,3 +27,6 @@ Always apply, together with `civicpulse.md`. Where they conflict, this file wins
 ## Scope
 15. Don't redesign screens that the card doesn't name. Reuse existing components (capture, outbox, map helpers, `formatDisplayId`, IST time helpers).
 16. Desk UI stays English; citizen and crew UI get Kannada in G10.
+
+## Budget (Hard Constraint)
+17. **Zero-budget constraint (₹0):** This project must cost ₹0. Never introduce a paid service, a paid tier, or a service that bills on overage. If a card provider's free tier cannot do the job, say so and propose a free alternative rather than assuming an upgrade.

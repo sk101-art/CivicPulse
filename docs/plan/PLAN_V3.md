@@ -69,7 +69,7 @@ At a gate: run the full check (`npm run lint && npm run typecheck && npm test &&
 | 3 | Claim fixed needs a signed on-site after-photo | G03 | unit + e2e [DONE] |
 | 4 | Citizen notified on every status change | G04 | unit `notification-events.test.ts` [DONE] |
 | 5 | Reporter asked to verify a claimed fix | G04 | unit [DONE] |
-| 6 | Web push and email delivery; WhatsApp behind a flag | G05 | contract tests with fixtures |
+| 6 | Web push and email delivery; WhatsApp behind a flag | G05 | contract tests with fixtures [DONE] |
 | 7 | SLA breach escalates L1 → L2 → L3, logged publicly | G06 | unit `escalation.test.ts` |
 | 8 | Public scorecard by agency and contractor | G07 | unit + page test [DONE] |
 | 9 | Warranty re-open attributed to contractor | G07 | unit [DONE] |
@@ -292,10 +292,10 @@ Each card: **Depends on**, **Files**, **Steps**, **Accept**, **Pitfalls**. Files
 
 **Steps:**
 
-1. Originals stay private (signed URLs, desk only). Public pages show a **derivative**: EXIF removed and faces + number plates blurred. `[DECISION]` detector: verify a model that runs in a Node job on Vercel or in the GitHub Actions job (e.g. an ONNX face detector via `onnxruntime-node`); plates via a small ONNX plate detector. If no reliable free option fits, fallback: blur nothing automatically, but strip EXIF and let the desk mark regions to blur before an issue becomes public. Log the choice.
+1. Originals stay private (signed URLs, desk only). Public pages show a **derivative**: EXIF removed, resized to a maximum of 1280 px wide and compressed to roughly 150 KB (for the 1 GB Supabase storage limit), and faces + number plates blurred. `[DECISION]` detector: verify a model that runs in a Node job on Vercel or in the GitHub Actions job (e.g. an ONNX face detector via `onnxruntime-node`); plates via a small ONNX plate detector. If no reliable free option fits, fallback: blur nothing automatically, but strip EXIF and let the desk mark regions to blur before an issue becomes public. Log the choice.
 2. The signature and hash always refer to the original; the derivative records its source hash.
 3. Consent: clear notice at signup and at first report (what is collected, why, retention, who sees it); store consent version and time.
-4. Retention job: delete original photos of `REJECTED` issues after 90 days and of non-public drafts after 30 days; keep hashes. Constants in config.
+4. Retention job: genuinely delete original files of `REJECTED` issues after 90 days and of non-public drafts after 30 days (keeping hashes and metadata); add a `storage` job that records total bytes used per bucket and surface a storage-usage line on `/api/health` so we can see the 1 GB ceiling approaching. Constants in config.
 5. Account: "Download my data" (JSON of the user's reports, votes, preferences) and "Delete my account" (remove personal fields, push subscriptions, preferences, sessions; keep reports anonymised so public history stays intact). Confirm with password.
 6. Privacy page in plain English (and Kannada after G10). `[USER INPUT]` Sujay reviews.
 

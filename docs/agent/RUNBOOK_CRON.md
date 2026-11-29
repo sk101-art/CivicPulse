@@ -24,8 +24,10 @@ ORDER BY start_time DESC
 LIMIT 20;
 ```
 
-## 4. Backup GitHub Actions Workflow
-`.github/workflows/jobs.yml` remains active as a backup running every 6 hours (`0 */6 * * *`) and supports manual `workflow_dispatch` runs for individual jobs.
+## 4. Why Supabase `pg_cron` (not Vercel Cron) & Keep-Alive
+- **Do not use Vercel Cron:** Vercel Hobby allows only 2 cron jobs at once-a-day precision with up to 1 hour of jitter, which cannot run a 2-minute `notifications` job or frequent SLA/traffic jobs.
+- **Keep-alive:** Regular `pg_cron` activity also prevents the Supabase free-tier project from pausing after 7 days of inactivity, so the cron jobs are load-bearing for uptime, not just for features.
+- `.github/workflows/jobs.yml` remains active as a backup running every 6 hours (`0 */6 * * *`) and supports manual `workflow_dispatch` runs for individual jobs.
 
 ## 5. Uptime Monitoring (`[USER INPUT]`)
 Set up a free external monitor (UptimeRobot or Better Stack):

@@ -14,6 +14,7 @@ import { runDailyInsightsJob } from "@/lib/insights/deterioration";
 import { runAiAssessJob } from "@/lib/ai/analyst";
 import { runRepairWindowsJob } from "@/lib/jobs/repairWindows";
 import { runGeocodeBackfillJob } from "@/lib/jobs/geocodeBackfill";
+import { runNotificationsJob } from "@/lib/jobs/notifications";
 import { sanitizeErrorMessage } from "@/lib/api/errors";
 import { ACTIVE_CONFIRMED_STATUSES } from "@/lib/issues/visibility";
 
@@ -41,6 +42,7 @@ export const JOB_NAMES = [
   "ai-assess",
   "repair-windows",
   "geocode-backfill",
+  "notifications",
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 
@@ -309,6 +311,17 @@ export async function runJob(
           remaining: assessResult.remaining,
           failed: assessResult.failed,
           firstError: assessResult.firstError,
+        };
+        break;
+      }
+      case "notifications": {
+        const notifResult = await runNotificationsJob(startedAt);
+        result = {
+          processed: notifResult.processed,
+          skipped: notifResult.skipped,
+          failed: notifResult.failed,
+          remaining: notifResult.remaining,
+          partial: notifResult.partial,
         };
         break;
       }
