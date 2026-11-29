@@ -3,6 +3,8 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { VoiceDescriptionButton } from '@/components/citizen/VoiceDescriptionButton';
+import { useT } from '@/lib/i18n';
 import { Category } from '@prisma/client';
 import {
   ChevronRight,
@@ -163,6 +165,7 @@ function renderCategoryVisual(cat: CategoryCardItem) {
 
 function FileReportContent() {
   const router = useRouter();
+  const t = useT();
   const { isOnline, queueReport } = useOfflineSync();
   const geo = useOptionalGeoContext();
   const currentWard = geo?.currentWard ?? null;
@@ -647,16 +650,25 @@ function FileReportContent() {
             </h2>
 
             <div className="space-y-2">
-              <label htmlFor="report-notes-field" className="block text-xs font-semibold text-[#293732]">
-                Additional Notes <span className="text-[#929B92] font-normal">(Optional)</span>
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="report-notes-field" className="block text-xs font-semibold text-[#293732]">
+                  {t('report.additionalNotes')}
+                </label>
+                <VoiceDescriptionButton
+                  onTranscript={(spoken) =>
+                    setNote((prev) =>
+                      `${prev ? `${prev.trim()} ` : ''}${spoken}`.slice(0, TEXT_LIMITS.description)
+                    )
+                  }
+                />
+              </div>
               <textarea
                 id="report-notes-field"
                 rows={3}
                 value={note}
                 maxLength={TEXT_LIMITS.description}
                 onChange={(e) => setNote(e.target.value.slice(0, TEXT_LIMITS.description))}
-                placeholder="Describe visible damage, safety hazards, or landmarks nearby."
+                placeholder={t('report.notesPlaceholder')}
                 className="w-full p-4 bg-[#F6F7F4] border border-[#DDDCD3] rounded-xl text-sm text-[#293732] shadow-[inset_0_2px_4px_rgba(41,55,50,0.06)] focus:bg-white focus:border-[#527B7A] focus:ring-2 focus:ring-[#527B7A]/20 outline-none transition-all placeholder:text-[#929B92] resize-none"
               />
               <div id="note-counter" className="text-right text-[11px] font-mono text-[#929B92]">

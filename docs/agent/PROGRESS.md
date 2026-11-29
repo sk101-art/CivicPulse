@@ -8,6 +8,7 @@ Current task: G06 · Escalation chain (G05 DONE)
 - `[USER INPUT]` G06: Provide real L1/L2/L3 escalation contacts (Ward engineer, Zonal officer, Corporator — name, email, optional WhatsApp) for the pilot ward via `/desk/escalations`. Demo contacts (`isSeed: true`) are seeded in `prisma/seed.ts`.
 - `[USER INPUT]` G08: Review the RTI Act 2005 Section 6(1) application template in `src/lib/export/rti.ts`.
 - `[USER INPUT]` G09: Review the plain-English DPDP Act 2023 privacy policy page at `src/app/(public)/privacy/page.tsx` (`/privacy`).
+- `[USER INPUT]` G10: Have a native Kannada speaker review the drafted strings in `docs/agent/KANNADA_REVIEW.md` and `src/messages/kn.json` (`_needs_review: true`).
 
 ## Done
 
@@ -2985,3 +2986,17 @@ Current task: G06 · Escalation chain (G05 DONE)
   ```
 - Section 4 rows ticked: #11, #12.
 - Notes for the next task: Proceed to **G10 · Kannada and voice input** (depends on G09). Note `[USER INPUT]` for `docs/agent/KANNADA_REVIEW.md`.
+
+### G10 · Kannada and voice input · 2026-11-29
+- Changed: `src/messages/en.json`, `src/messages/kn.json`, `docs/agent/KANNADA_REVIEW.md`, `src/lib/i18n/index.tsx`, `src/components/layout/LanguageSwitcher.tsx`, `src/components/citizen/VoiceDescriptionButton.tsx`, `src/components/providers.tsx`, `src/components/layout/GlobalHeader.tsx`, `src/app/citizen/report/page.tsx`, `src/lib/notifications/templates.ts`, `tests/unit/i18n.test.ts`, `docs/agent/DECISIONS.md`
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/i18n.test.ts
+  Test Files  1 passed (1) | Tests  2 passed (2)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 32/32 static pages, exit 0
+  ```
+- Section 4 row ticked: #13.
+- Notes for the next task: Proceed to **G11 · Multi-crew planning, materials, work windows** (then **Gate C**). Note `[USER INPUT]` for `config/materials.ts` engineering quantities.

@@ -76,7 +76,7 @@ At a gate: run the full check (`npm run lint && npm run typecheck && npm test &&
 | 10 | RTI-ready evidence export, no personal data | G08 | unit `export-redaction.test.ts` [DONE] |
 | 11 | Faces/plates blurred on public images; EXIF stripped | G09 | unit + fixture images [DONE] |
 | 12 | Account deletion and data export | G09 | e2e [DONE] |
-| 13 | Kannada citizen UI; voice input where supported | G10 | unit (dictionary completeness) + e2e |
+| 13 | Kannada citizen UI; voice input where supported | G10 | unit (dictionary completeness) + e2e [DONE] |
 | 14 | Plan for several crews at once | G11 | unit `multi-crew.test.ts` |
 | 15 | Materials estimate and work-window warnings | G11 | unit |
 | 16 | Pre-monsoon drain suggestions | G12 | unit |

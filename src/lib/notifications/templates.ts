@@ -41,6 +41,60 @@ export function renderNotificationTemplate(
   const cat = formatCategory(params.category);
   const issueLink = `/issue/${params.issueId}`;
 
+  if (params.language === "kn") {
+    const knMap: Partial<Record<NotificationEventKind, RenderedNotification>> = {
+      CONFIRMED: {
+        title: "ವರದಿಯನ್ನು ಕಚೇರಿ ದೃಢಪಡಿಸಿದೆ",
+        body: `ನಿಮ್ಮ ${cat} ವರದಿಯನ್ನು ಸಕ್ರಿಯ ಕೆಲಸವಾಗಿ ಪರಿಗಣಿಸಲಾಗಿದೆ.`,
+        link: issueLink,
+      },
+      ASSIGNED: {
+        title: "ಕ್ಷೇತ್ರ ತಂಡವನ್ನು ನಿಯೋಜಿಸಲಾಗಿದೆ",
+        body: `${cat} ದುರಸ್ತಿಗೆ ತಂಡವನ್ನು ನಿಯೋಜಿಸಲಾಗಿದೆ.${params.plannedVisit ? ` ${params.plannedVisit}` : ""}`,
+        link: issueLink,
+      },
+      CREW_ARRIVED: {
+        title: "ತಂಡ ಸ್ಥಳಕ್ಕೆ ಆಗಮಿಸಿದೆ",
+        body: `${cat} ಸ್ಥಳದಲ್ಲಿ ತಂಡ ಪರಿಶೀಲನೆ ಆರಂಭಿಸಿದೆ.`,
+        link: issueLink,
+      },
+      IN_PROGRESS: {
+        title: "ದುರಸ್ತಿ ಕಾರ್ಯ ಪ್ರಾರಂಭವಾಗಿದೆ",
+        body: `${cat} ದುರಸ್ತಿ ಕೆಲಸ ನಡೆಯುತ್ತಿದೆ.`,
+        link: issueLink,
+      },
+      REJECTED: {
+        title: "ವರದಿಯನ್ನು ಮುಚ್ಚಲಾಗಿದೆ",
+        body: params.reason
+          ? `ನಿಮ್ಮ ${cat} ವರದಿ ಮುಚ್ಚಲಾಗಿದೆ: ${params.reason}`
+          : `ನಿಮ್ಮ ${cat} ವರದಿಯನ್ನು ಕಚೇರಿ ಮುಚ್ಚಿದೆ.`,
+        link: issueLink,
+      },
+      CLAIMED_FIXED: {
+        title: "ದುರಸ್ತಿ ಪೂರ್ಣಗೊಂಡಿದೆ ಎಂದು ತಿಳಿಸಲಾಗಿದೆ — ಪರಿಶೀಲಿಸಿ",
+        body: `${cat} ದುರಸ್ತಿ ಫೋಟೋ ಸಲ್ಲಿಸಲಾಗಿದೆ. ಸ್ಥಳವನ್ನು ಪರಿಶೀಲಿಸಿ ನಿಮ್ಮ ದೃಢೀಕರಣ ನೀಡಿ.`,
+        link: `/citizen/audit`,
+      },
+      VERIFIED_FIXED: {
+        title: "ನಾಗರಿಕರಿಂದ ದುರಸ್ತಿ ದೃಢಪಟ್ಟಿದೆ",
+        body: `${cat} ದುರಸ್ತಿಯನ್ನು ನಾಗರಿಕರು ಸ್ವತಂತ್ರವಾಗಿ ದೃಢಪಡಿಸಿದ್ದಾರೆ.`,
+        link: issueLink,
+      },
+      DISPUTED: {
+        title: "ದುರಸ್ತಿ ಹಕ್ಕು ವಿವಾದಿತವಾಗಿದೆ",
+        body: `${cat} ದುರಸ್ತಿಯನ್ನು ನಾಗರಿಕರು ಆಕ್ಷೇಪಿಸಿದ್ದಾರೆ; ಮರುಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಲಾಗಿದೆ.`,
+        link: issueLink,
+      },
+      REOPENED_IN_WARRANTY: {
+        title: "ವಾರಂಟಿ ಅಡಿಯಲ್ಲಿ ಮತ್ತೆ ತೆರೆಯಲಾಗಿದೆ",
+        body: `${cat} ಬಾಳಿಕೆ ಪರಿಶೀಲನೆಯಲ್ಲಿ ವಿಫಲವಾದ್ದರಿಂದ ಮತ್ತೆ ತೆರೆಯಲಾಗಿದೆ.`,
+        link: issueLink,
+      },
+    };
+    const match = knMap[kind];
+    if (match) return match;
+  }
+
   switch (kind) {
     case "CONFIRMED":
       return {

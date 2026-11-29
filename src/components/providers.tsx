@@ -8,21 +8,24 @@ import { PwaProvider } from "@/context/PwaContext";
 import { PwaManager } from "@/components/pwa/PwaManager";
 import { GeoContextProvider } from "@/context/GeoContext";
 import { SidebarProvider } from "@/context/SidebarContext";
+import { I18nProvider } from "@/lib/i18n";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider refetchInterval={60} refetchOnWindowFocus>
-      <SidebarProvider>
-        <PwaProvider>
-          <GeoContextProvider>
-            <Toaster />
-            <DeviceKeyInitializer />
-            <PwaManager />
-            <RecordRefresh />
-            {children}
-          </GeoContextProvider>
-        </PwaProvider>
-      </SidebarProvider>
+      <I18nProvider>
+        <SidebarProvider>
+          <PwaProvider>
+            <GeoContextProvider>
+              <Toaster />
+              <DeviceKeyInitializer />
+              <PwaManager />
+              <RecordRefresh />
+              {children}
+            </GeoContextProvider>
+          </PwaProvider>
+        </SidebarProvider>
+      </I18nProvider>
     </SessionProvider>
   );
 }
