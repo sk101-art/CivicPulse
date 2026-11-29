@@ -3,16 +3,16 @@ import { resolveConnectionString } from "@/lib/db/prisma";
 import { scrubSentryEvent } from "../../sentry.common";
 
 describe("G01: Prisma pooling URL builder", () => {
-  it("adds pgbouncer=true, connection_limit=1, and connect_timeout=30 for port 6543", () => {
+  it("adds pgbouncer=true and connect_timeout=30 for port 6543 without injecting connection_limit", () => {
     const url = resolveConnectionString(
       "postgresql://postgres:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?schema=test"
     );
     expect(url).toContain("pgbouncer=true");
-    expect(url).toContain("connection_limit=1");
+    expect(url).not.toContain("connection_limit=");
     expect(url).toContain("connect_timeout=30");
   });
 
-  it("preserves existing connection_limit and pgbouncer flags", () => {
+  it("preserves explicit connection_limit and pgbouncer flags untouched", () => {
     const url = resolveConnectionString(
       "postgresql://postgres:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=5&connect_timeout=15"
     );

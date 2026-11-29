@@ -40,9 +40,6 @@ export function resolveConnectionString(rawUrl?: string): string {
     if (!url.includes('pgbouncer=true')) {
       url += url.includes('?') ? '&pgbouncer=true' : '?pgbouncer=true';
     }
-    if (!url.includes('connection_limit=')) {
-      url += url.includes('?') ? '&connection_limit=1' : '?connection_limit=1';
-    }
   }
   if (!url.includes('connect_timeout=')) {
     url += url.includes('?') ? '&connect_timeout=30' : '?connect_timeout=30';

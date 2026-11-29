@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import {
   DeliveryStatus,
   EvidenceRole,
@@ -53,7 +54,10 @@ export async function emitIssueEvent(
   event: IssueNotificationEvent
 ): Promise<number> {
   // Partial mock transactions in legacy unit tests may omit Notification models.
-  if (typeof tx.notification?.create !== "function" || typeof tx.notification?.findFirst !== "function") {
+  if (
+    typeof tx.notification?.findMany !== "function" ||
+    typeof tx.notification?.createMany !== "function"
+  ) {
     return 0;
   }
 
@@ -125,20 +129,23 @@ export async function emitIssueEvent(
       : [];
   const prefByUser = new Map(prefs.map((p) => [p.userId, p]));
 
-  let createdCount = 0;
+  const recentRows = await tx.notification.findMany({
+    where: {
+      userId: { in: userIds },
+      issueId: event.issueId,
+      kind: { in: Array.from(new Set(uniqueTargets.map((t) => t.kind))) },
+      createdAt: { gte: dedupeSince },
+    },
+    select: { userId: true, kind: true },
+  });
+  const recentKeys = new Set(recentRows.map((r) => `${r.userId}:${r.kind}`));
+  const toCreate = uniqueTargets.filter((t) => !recentKeys.has(`${t.userId}:${t.kind}`));
+  if (toCreate.length === 0) return 0;
 
-  for (const target of uniqueTargets) {
-    const recent = await tx.notification.findFirst({
-      where: {
-        userId: target.userId,
-        issueId: event.issueId,
-        kind: target.kind,
-        createdAt: { gte: dedupeSince },
-      },
-      select: { id: true },
-    });
-    if (recent) continue;
+  const notificationRows: Prisma.NotificationCreateManyInput[] = [];
+  const deliveryRows: Prisma.NotificationDeliveryCreateManyInput[] = [];
 
+  for (const target of toCreate) {
     const pref = prefByUser.get(target.userId);
     const rendered = renderNotificationTemplate(target.kind, {
       issueId: event.issueId,
@@ -149,49 +156,57 @@ export async function emitIssueEvent(
       language: pref?.language ?? "en",
     });
 
-    const deliveries: Prisma.NotificationDeliveryCreateWithoutNotificationInput[] = [
+    const notificationId = crypto.randomUUID();
+    notificationRows.push({
+      id: notificationId,
+      userId: target.userId,
+      issueId: event.issueId,
+      kind: target.kind,
+      title: rendered.title,
+      body: rendered.body,
+      link: rendered.link,
+      createdAt: now,
+    });
+
+    deliveryRows.push(
       {
+        notificationId,
         channel: NotificationChannel.IN_APP,
         status: DeliveryStatus.SENT,
         attempts: 1,
         sentAt: now,
       },
       {
+        notificationId,
         channel: NotificationChannel.WEB_PUSH,
         status: DeliveryStatus.PENDING,
-      },
-    ];
+      }
+    );
 
     if (pref?.email) {
-      deliveries.push({
+      deliveryRows.push({
+        notificationId,
         channel: NotificationChannel.EMAIL,
         status: DeliveryStatus.PENDING,
       });
     }
 
     if (pref?.whatsapp && pref.whatsappNumber) {
-      deliveries.push({
+      deliveryRows.push({
+        notificationId,
         channel: NotificationChannel.WHATSAPP,
         status: DeliveryStatus.PENDING,
       });
     }
-
-    await tx.notification.create({
-      data: {
-        userId: target.userId,
-        issueId: event.issueId,
-        kind: target.kind,
-        title: rendered.title,
-        body: rendered.body,
-        link: rendered.link,
-        createdAt: now,
-        deliveries: {
-          create: deliveries,
-        },
-      },
-    });
-    createdCount += 1;
   }
 
-  return createdCount;
+  await tx.notification.createMany({ data: notificationRows });
+  if (
+    deliveryRows.length > 0 &&
+    typeof tx.notificationDelivery?.createMany === "function"
+  ) {
+    await tx.notificationDelivery.createMany({ data: deliveryRows });
+  }
+
+  return notificationRows.length;
 }

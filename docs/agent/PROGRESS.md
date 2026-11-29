@@ -3015,3 +3015,19 @@ Current task: G06 · Escalation chain (G05 DONE)
   ```
 - Section 4 rows ticked: #14, #15.
 - Notes for the next task: **Gate C** reached (`feat/v3-gaps -> v2`). After Gate C merge, proceed to **G12 · Pre-monsoon drain suggestions**, **G13 · Impact metrics and pilot kit**, and **G14 · Final verification (Gate D)**.
+
+### G11a · Fix connection starvation and bound outbox queries · 2026-11-29
+- Changed: `src/lib/db/prisma.ts`, `tests/unit/prisma-pooling.test.ts`, `src/lib/notifications/emit.ts`, `docs/agent/DECISIONS.md`
+- Root cause fixed: removed `connection_limit=1` injection in `resolveConnectionString` (which caused `P2028` interactive transaction timeouts), and batched `emitIssueEvent` with one `tx.notification.findMany`, one `tx.notification.createMany`, and one `tx.notificationDelivery.createMany`.
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/prisma-pooling.test.ts tests/unit/notification-events.test.ts tests/unit/e2e-lifecycle-audit.test.ts
+  Test Files  3 passed (3) | Tests  11 passed (11)
+
+  $ npm test
+  Test Files  2 failed | 120 passed (122) | Tests  4 failed | 638 passed (642)
+  - tests/unit/notification-events.test.ts: PASSED (4/4)
+  - tests/unit/e2e-lifecycle-audit.test.ts: PASSED (2/2)
+  - tests/unit/ai-analyst.test.ts: 1 failed ("does not call Overpass live during assessment") due to tryIncrementAnalystQuota() hitting exhausted prisma.apiUsage quota in the shared local test DB.
+  - tests/contract/seed-auth.test.ts: 3 baseline failures (recorded in G00).
+  ```
