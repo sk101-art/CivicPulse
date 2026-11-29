@@ -1,5 +1,5 @@
 # Progress ledger
-Current task: T71 · Production Deploy Preparation (Awaiting User Execution)
+Current task: G01 · Reliability: monitoring, pooling, cron (G00 DONE)
 
 > Keys-later mode: see docs/plan/KEYS_LATER.md
 
@@ -2751,3 +2751,44 @@ Current task: T71 · Production Deploy Preparation (Awaiting User Execution)
   ```
 - Feature rows ticked: Setup
 - Notes for the next task: Keys-later mode active. Proceed to master prompt in a new conversation starting at T00.
+
+# v3
+
+## Blocked (needs Sujay)
+- Human-only items from `PLAN_V3.md` Section 6 (not touched by agent).
+- Note: `DIRECT_DATABASE_URL` and `DIRECT_DATABASE_URL_TEST` share the same Supabase host (`share_host: yes`), isolated by `schema=public` vs `schema=test`.
+
+## Done
+
+### G00 · Sync and baseline · 2026-11-29
+- Changed: `docs/agent/PROGRESS.md`, `docs/agent/DECISIONS.md`, `docs/plan/PLAN_V3.md` (Section 2 correction)
+- Verified against docs/code: `PLAN_V3.md` Sections 1–4 & 6, `.agents/rules/civicpulse.md`, `.agents/rules/civicpulse-v3.md`, `KEYS_LATER.md`, `prisma/schema.prisma`, `package.json`, `src/lib/issues/timeline.ts`, `src/components/desk/IssueDrawer.tsx`
+- Environment & versions:
+  - Branch: `feat/v3-gaps` (`git merge-base --is-ancestor 2c7031e HEAD` exit 0; clean tree)
+  - Node `v24.14.0`, npm `11.9.0`
+  - `next` `16.2.4`, `prisma` `7.8.0`, `@prisma/client` `7.8.0`, `next-auth` `4.24.14`, `react-leaflet` `5.0.0`, `vitest` `3.2.7`, `@playwright/test` `1.60.0`
+- Database check:
+  - Default target (`schema=public`): `17 migrations found in prisma/migrations. Database schema is up to date!`
+  - Test target (`PRISMA_TARGET=test`, `schema=test`): `17 migrations found in prisma/migrations. Database schema is up to date!`
+  - `DIRECT_DATABASE_URL` vs `DIRECT_DATABASE_URL_TEST` share host: `yes` (`schemas: null vs test`, isolated via `schema=test`)
+- Baseline checks run:
+  ```
+  $ npm run lint
+  ✖ 61 problems (0 errors, 61 warnings)
+
+  $ npm run typecheck
+  tsc --noEmit (exit 0)
+
+  $ npm run build
+  next build --webpack -> Compiled successfully, 29/29 static pages, exit 0
+
+  $ npm test (vitest run --fileParallelism=false)
+  Test Files  1 failed | 107 passed (108)
+       Tests  3 failed | 594 passed (597)
+  3 baseline failures in tests/contract/seed-auth.test.ts:
+  - authenticates desk-a@civicpulse.local with AUTHORITY role (expected null not to be null)
+  - authenticates desk-b@civicpulse.local with AUTHORITY role (expected null not to be null)
+  - authenticates citizen@example.com with CITIZEN role (expected null not to be null)
+  ```
+- Section 2 verification: Corrected `RoadSegment` -> `Issue` for `warrantyUntil`, `contractorName`, `tenderId`, `liabilityClauseRef`; logged in `DECISIONS.md`.
+- Notes for the next task: Proceed to G01 (`Reliability: monitoring, pooling, cron`). Verify `@sentry/nextjs` docs for Next.js 16 App Router before installing.

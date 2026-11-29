@@ -32,7 +32,7 @@ v2 lets citizens report, the desk confirm and dispatch, and citizens verify. v3 
   - `PushSubscription` model exists (no sender yet).
   - `/api/notifications` builds an in-app list on the fly; `NotificationCenter` component renders it.
   - Public claim-gap dashboard: `src/app/(public)/claim-gap`, `src/lib/issues/claimGapData.ts`, `ClaimGapDashboard.tsx`.
-  - `RoadSegment` has `warrantyUntil`, `contractorName`, `liabilityClauseRef`; `SegmentEvent` has `agency`, `contractor`, `workOrder`.
+  - `Issue` has `warrantyUntil`, `contractorName`, `tenderId`, `liabilityClauseRef`; `SegmentEvent` has `agency`, `contractor`, `workOrder`.
   - Route planner: `src/lib/routing/fieldPlan.ts`, `src/app/api/desk/route-plan/route.ts`, `src/components/desk/RouteOptimizerView.tsx`; dispatch writes a citizen-readable "Planned visit:" note (`PLANNED_VISIT_PREFIX` in `src/lib/issues/timeline.ts`).
   - Jobs: `src/app/api/jobs/[name]/route.ts`, triggered by `.github/workflows/jobs.yml`.
   - Citizen photo capture with ECDSA signing, offline outbox.
