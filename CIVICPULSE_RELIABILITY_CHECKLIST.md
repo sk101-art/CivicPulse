@@ -12,10 +12,10 @@ Live release gate: [PR #2 checks](https://github.com/sk101-art/CivicPulse/pull/2
 | 3 | Refresh across separate browsers/devices; make status next steps clear | Verified in two browser sessions | Staff CONFIRM returned 200; separate citizen view updated to Confirmed with next step and demonstration label |
 | 4 | Shared login protection, access revocation, recovery guidance and accessibility | Implemented; focused checks passed | Atomic concurrency test passed; test and public migration status verified; automated recovery email unavailable |
 | 5 | Jury evidence and reproducible rehearsal | Runbook added; browser rehearsal partly verified | Cross-session status and mobile security form passed; field outcomes and restore drill unavailable |
-| 6 | Priority reflects photo evidence (screen/non-matching photos no longer CRITICAL) | Implemented; CI pending | AI triage verdict now feeds confidence; no photo showing the defect → no age floor, held at 49 (MEDIUM) pending desk review; regression tests added |
-| 7 | No status change without an explicit desk decision | Implemented; CI pending | Assign/route dispatch no longer move OPEN → ASSIGNED; Confirm/Start Work need a second click; citizen duplicates logged as DUPLICATE_MERGED; history shows each status change |
-| 8 | Timeline dates come only from recorded events | Implemented; CI pending | issue.updatedAt fallbacks removed ("Time not recorded" instead); citizen entries no longer labelled Municipal Desk |
-| 9 | Traffic and rain behind the score are visible | Implemented; CI pending | New Priority & Conditions tab: formula with this issue's numbers, 14-day TomTom samples, 24h profile (estimates outlined), 72h ward rain forecast; traffic-live no longer invents speeds |
+| 6 | Priority reflects photo evidence (screen/non-matching photos no longer CRITICAL) | Implemented; CI passed (run 46237690392, 569/569) | AI triage verdict now feeds confidence; no photo showing the defect → no age floor, held at 49 (MEDIUM) pending desk review; regression tests added |
+| 7 | No status change without an explicit desk decision | Implemented; CI passed (run 46237690392, 569/569) | Assign/route dispatch no longer move OPEN → ASSIGNED; Confirm/Start Work need a second click; citizen duplicates logged as DUPLICATE_MERGED; history shows each status change |
+| 8 | Timeline dates come only from recorded events | Implemented; CI passed (run 46237690392, 569/569) | issue.updatedAt fallbacks removed ("Time not recorded" instead); citizen entries no longer labelled Municipal Desk |
+| 9 | Traffic and rain behind the score are visible | Implemented; CI passed (run 46237690392, 569/569) | New Priority & Conditions tab: formula with this issue's numbers, 14-day TomTom samples, 24h profile (estimates outlined), 72h ward rain forecast; traffic-live no longer invents speeds |
 
 ## Verification log (implementation history)
 
