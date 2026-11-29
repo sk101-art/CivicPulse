@@ -41,6 +41,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/unit/**/*.test.{ts,tsx}', 'tests/contract/**/*.test.{ts,tsx}'],
+    setupFiles: ['./tests/setup/quota.ts'],
     globals: true,
     testTimeout: 30000,
     hookTimeout: 30000,
