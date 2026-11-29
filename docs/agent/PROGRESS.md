@@ -3031,3 +3031,28 @@ Current task: G06 · Escalation chain (G05 DONE)
   - tests/unit/ai-analyst.test.ts: 1 failed ("does not call Overpass live during assessment") due to tryIncrementAnalystQuota() hitting exhausted prisma.apiUsage quota in the shared local test DB.
   - tests/contract/seed-auth.test.ts: 3 baseline failures (recorded in G00).
   ```
+
+### G11d · Quota test hook sweep · 2026-11-30
+- Sweep of every test file under `tests/` touching `runAi`, `checkQuota`, `prisma.aiRun`, `prisma.apiUsage`, `explainPrioritySentence`, `processG1Triage`/`Job`, `processG2FixCheck`/`Job`, `assessIssue*`, `generateWardBrief`, `askDeskAnalyst`, or `recomputeIssuePriority`:
+  - **Changed** (added `setMockCallCountForTesting(0)` in `beforeEach` and `resetDailyQuotaForTesting()` in `afterEach`):
+    1. `tests/unit/explainer.test.ts`
+    2. `tests/unit/photo-triage.test.ts`
+    3. `tests/unit/fix-check.test.ts`
+    4. `tests/unit/ai-queue-g1.test.ts`
+    5. `tests/unit/g1-photo-triage-enhanced.test.ts`
+    6. `tests/unit/honesty-labels.test.ts`
+    7. `tests/unit/phase5-ui-integration.test.ts`
+    8. `tests/unit/ai-results-surface.test.ts`
+    9. `tests/unit/ai-analyst.test.ts` (kept `prisma.apiUsage` mocks for `tryIncrementAnalystQuota`, added `setMockCallCountForTesting(0)`/`resetDailyQuotaForTesting()`)
+  - **Checked & already safe / intentional**:
+    - `tests/contract/ai-provider-chain.test.ts` (already uses `setMockCallCountForTesting` / `resetDailyQuotaForTesting`)
+    - `tests/unit/ai-quota.test.ts` (explicitly tests `checkQuota` with `setMockCallCountForTesting` / `resetDailyQuotaForTesting`)
+    - `tests/unit/ai-queue-deleted-target.test.ts` (returns early on missing/deleted target before `runAi`)
+    - `tests/unit/traffic-endpoint-and-tomtom.test.ts` (already mocks `prisma.apiUsage`)
+    - `tests/unit/tomtom-product-quota.test.ts` (explicitly tests TomTom `ApiUsage` quota with cleanup)
+    - `tests/unit/traffic-profile.test.ts` (explicitly tests `tryIncrementDailyQuota` with test key)
+    - `tests/unit/traffic-priority-recompute.test.ts` (tests priority math; `recomputeIssuePriority` falls back cleanly)
+    - `tests/unit/area-briefing-audit.test.ts` & `tests/unit/repair-lifecycle-integration.test.ts` (mock `askDeskAnalyst` / `recomputeIssuePriority`)
+    - `tests/unit/area-briefing.test.ts` (mocks `runAi` directly)
+    - `tests/unit/ai-jsonschema.test.ts` (static scan only)
+    - `tests/unit/qa-phase1-fixes.test.ts` (static file content check only)

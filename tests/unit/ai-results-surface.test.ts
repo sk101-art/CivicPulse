@@ -1,10 +1,19 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { prisma } from "@/lib/db/prisma";
 import { assessIssueWithMeta } from "@/lib/ai/analyst";
 import { GET as logGET } from "@/app/api/issues/[id]/log/route";
 import { Status, Category, EvidenceRole } from "@prisma/client";
+import { setMockCallCountForTesting, resetDailyQuotaForTesting } from "@/lib/ai/quota";
 
 describe("AI Results & Flags Surfacing in Drawer and Action Log", () => {
+  beforeEach(() => {
+    setMockCallCountForTesting(0);
+  });
+
+  afterEach(() => {
+    resetDailyQuotaForTesting();
+  });
+
   it("surfaces G1 photo triage flags (category mismatch, recapture, low confidence) in drawer data", async () => {
     const testIssue = await prisma.issue.create({
       data: {

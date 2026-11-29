@@ -1,12 +1,20 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import fs from "fs";
 import path from "path";
 import { prisma } from "@/lib/db/prisma";
 import { Category, EvidenceRole, Status, Band } from "@prisma/client";
 import { processG1Triage, G1TriageResult } from "@/lib/ai/triage";
 import { LlmAdapter, LlmGenerateResult } from "@/lib/external/llm/types";
+import { setMockCallCountForTesting, resetDailyQuotaForTesting } from "@/lib/ai/quota";
 
 describe("T51 Acceptance Test: G1 Photo Triage", () => {
+  beforeEach(() => {
+    setMockCallCountForTesting(0);
+  });
+
+  afterEach(() => {
+    resetDailyQuotaForTesting();
+  });
   const createdIssueIds: string[] = [];
   const createdReportIds: string[] = [];
   let testUserId: string;

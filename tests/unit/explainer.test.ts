@@ -1,10 +1,18 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "fs";
 import path from "path";
 import { explainPrioritySentence, SentenceFact } from "@/lib/ai/explainer";
 import { LlmAdapter, LlmGenerateResult } from "@/lib/external/llm/types";
+import { setMockCallCountForTesting, resetDailyQuotaForTesting } from "@/lib/ai/quota";
 
 describe("T57 Acceptance Test: G7 Explainers (PI Sentence Rephrasing)", () => {
+  beforeEach(() => {
+    setMockCallCountForTesting(0);
+  });
+
+  afterEach(() => {
+    resetDailyQuotaForTesting();
+  });
   const normalFixture = JSON.parse(
     fs.readFileSync(
       path.join(process.cwd(), "tests/fixtures/llm/synthetic-gemini-g7.json"),
