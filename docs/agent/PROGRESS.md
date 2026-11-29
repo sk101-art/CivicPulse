@@ -6,6 +6,7 @@ Current task: G06 · Escalation chain (G05 DONE)
 ## Blocked (needs Sujay)
 - User deployment of Vercel production instance and setting environment variables (STOP before T71 per instructions).
 - `[USER INPUT]` G06: Provide real L1/L2/L3 escalation contacts (Ward engineer, Zonal officer, Corporator — name, email, optional WhatsApp) for the pilot ward via `/desk/escalations`. Demo contacts (`isSeed: true`) are seeded in `prisma/seed.ts`.
+- `[USER INPUT]` G08: Review the RTI Act 2005 Section 6(1) application template in `src/lib/export/rti.ts`.
 
 ## Done
 
@@ -2949,3 +2950,18 @@ Current task: G06 · Escalation chain (G05 DONE)
   ```
 - Section 4 row ticked: #7.
 - Notes for the next task: Proceed to **G08 · RTI / evidence export** (depends on G07). Export issue/ward evidence bundle (hashes, timestamps, timeline, warranty/escalation titles, sanitized of citizen PII).
+
+### G08 · RTI / evidence export · 2026-11-29
+- Changed: `src/lib/export/redaction.ts`, `src/lib/export/rti.ts`, `src/lib/export/html.ts`, `src/app/api/issues/[id]/export/route.ts`, `src/app/api/ward/[id]/export/route.ts`, `src/components/report/ReportDetailView.tsx`, `src/app/(public)/ward/[id]/page.tsx`, `tests/unit/export-redaction.test.ts`
+- Verified against code: `src/app/(public)/issue/[id]/page.tsx`, `src/components/report/ReportDetailView.tsx`, `src/app/(public)/ward/[id]/page.tsx`, `src/lib/issues/timeline.ts`.
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/export-redaction.test.ts
+  Test Files  1 passed (1) | Tests  3 passed (3)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 30/30 static pages, exit 0
+  ```
+- Section 4 row ticked: #10.
+- Notes for the next task: Proceed to **G09 · Privacy (DPDP Act 2023 basics)** with 1 GB Supabase storage amendments (max 1280px wide / ~150KB derivative, genuine original deletion in retention job, `storage` job + `/api/health` storage-usage line). Note `[DECISION]` for face/plate detector (zero-budget ₹0 constraint) and `[USER INPUT]` for `/privacy` page review.
