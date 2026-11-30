@@ -136,7 +136,7 @@ async function main() {
     if (rows.length === 0) {
       throw new Error(
         `No motorway/trunk/primary/secondary/tertiary road segments with geometry in ${ward.name}. ` +
-          `Import roads first (scripts/import-osm-segments.ts) or pick another ward.`
+          `Import them first: npm run roads:import-ward -- --apply (same --ward / --ward-id as here).`
       );
     }
     const picks = pickSegments(rows, SCENARIOS.length);
