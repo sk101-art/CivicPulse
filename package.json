@@ -15,6 +15,7 @@
     "db:test:migrate": "node -e \"require('child_process').execSync('npx prisma migrate deploy', {stdio:'inherit', env:{...process.env, PRISMA_TARGET:'test'}})\"",
     "db:test:status": "node -e \"require('child_process').execSync('npx prisma migrate status', {stdio:'inherit', env:{...process.env, PRISMA_TARGET:'test'}})\"",
     "seed:demo": "tsx scripts/seed-demo.ts",
+    "seed:demo-highway": "tsx scripts/seed-demo-highway.ts",
     "migrate:v1": "tsx scripts/migrate-v1-to-v2.ts",
     "test": "vitest run --fileParallelism=false",
     "e2e": "playwright test"

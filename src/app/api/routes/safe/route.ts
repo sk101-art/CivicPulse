@@ -113,20 +113,27 @@ export async function POST(req: NextRequest) {
 
     const effectiveBeta = beta !== undefined ? beta : 0.15;
 
-    // Fetch critical blocking issues to build automatic avoidAreas
+    // Fetch critical blocking issues to build automatic avoidAreas.
+    // The effective band is the desk override when set, else the computed band — the same rule the
+    // rest of the app uses. A desk officer escalating a closure to CRITICAL must reroute citizens.
     let hardAvoidAreas = avoidAreas ? [...avoidAreas] : [];
+    let closuresAvoided = 0;
     try {
       const criticalBlockingIssues = await prisma.issue.findMany({
         where: {
           status: { in: ACTIVE_CONFIRMED_STATUSES }, // unconfirmed reports never reroute citizens
-          band: Band.CRITICAL,
           blockedShare: "full",
+          OR: [
+            { bandOverride: Band.CRITICAL },
+            { bandOverride: null, band: Band.CRITICAL },
+          ],
         },
         select: {
           id: true,
           category: true,
           priority: true,
           band: true,
+          bandOverride: true,
           blockedShare: true,
           lat: true,
           lng: true,
@@ -135,12 +142,13 @@ export async function POST(req: NextRequest) {
 
       if (criticalBlockingIssues.length > 0) {
         const autoAvoids = buildAvoidAreasForCriticalHazards(
-          criticalBlockingIssues.map((i) => ({
+          criticalBlockingIssues.map(({ bandOverride, ...i }) => ({
             ...i,
-            priorityBand: i.band.toString(),
+            priorityBand: (bandOverride ?? i.band).toString(),
           }))
         );
         hardAvoidAreas = [...hardAvoidAreas, ...autoAvoids];
+        closuresAvoided = autoAvoids.length;
       }
     } catch {
       // ignore db error in isolated tests
@@ -177,15 +185,16 @@ export async function POST(req: NextRequest) {
               category: true,
               priority: true,
               band: true,
+              bandOverride: true,
               blockedShare: true,
               lat: true,
               lng: true,
               segmentId: true,
             },
           });
-          matchedIssues = dbIssues.map((i) => ({
+          matchedIssues = dbIssues.map(({ bandOverride, ...i }) => ({
             ...i,
-            priorityBand: i.band.toString(),
+            priorityBand: (bandOverride ?? i.band).toString(),
           }));
         }
       } catch {
@@ -221,6 +230,15 @@ export async function POST(req: NextRequest) {
         hazardCost: er.hazardCost,
         routeScore: er.routeScore,
         hazardsCount: er.issues.length,
+        // Segment-matched confirmed issues on this route, for the panel to explain the choice.
+        issues: er.issues.map((i) => ({
+          id: i.id,
+          category: i.category,
+          band: i.priorityBand,
+          blockedShare: i.blockedShare,
+          lat: i.lat,
+          lng: i.lng,
+        })),
         summary: {
           lengthInMeters: er.distanceMeters,
           travelTimeInSeconds: er.travelTimeSeconds,
@@ -231,6 +249,7 @@ export async function POST(req: NextRequest) {
       explanation: choice?.explanation ?? (result.disabled ? "Routing is unavailable because its provider is not configured." : "No route was returned by the provider."),
       vehicle: selectedVehicle,
       beta: effectiveBeta,
+      closuresAvoided,
       disabled: result.disabled ?? false,
       fallbackNote: result.fallbackNote ?? null,
       cached: result.cached,

@@ -5,14 +5,10 @@ import { MapContainer, GeoJSON } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { ReportPoint, PlacementMode, RouteOption } from "./types";
-import {
-  pointToPolyDist,
-  fetchAllRoutes,
-  HAZARD_RADIUS_METERS,
-} from "./utils";
+import { pointToPolyDist, fetchAllRoutes, HAZARD_RADIUS_METERS } from "./utils";
 import { MapSync, MapClickHandler, CustomZoomControls, WardViewportSync } from "./MapControls";
 import { RouteLayer } from "./RouteLayer";
-import { RoutePanel, VehicleMode } from "./RoutePanel";
+import { RoutePanel, VehicleMode, RouteHazard } from "./RoutePanel";
 import { IssueClustersLayer, TrafficTilesLayer, LayerControl } from "./layers";
 import { CartoTileLayer, CartoConfigNotice } from "./CartoTileLayer";
 import { useGeoContext } from "@/context/GeoContext";
@@ -22,17 +18,26 @@ export interface BaseMapProps {
   reports: ReportPoint[];
   center?: [number, number];
   zoom?: number;
+  /** Kept for older callers; reporting from this map is not offered any more. */
   showReportButton?: boolean;
   onReportLocation?: (lat: number, lng: number) => void;
   className?: string;
   ward?: WardContextItem | null;
 }
 
+function paramsKey(
+  source: [number, number] | null,
+  destination: [number, number] | null,
+  vehicle: VehicleMode,
+  beta: number
+): string {
+  return JSON.stringify([source, destination, vehicle, beta]);
+}
+
 export function BaseMap({
   reports,
   center: propCenter,
   zoom = 13,
-  showReportButton = false,
   onReportLocation,
   className = "",
   ward: propWard,
@@ -51,43 +56,53 @@ export function BaseMap({
   const [mode, setMode] = useState<PlacementMode>(null);
   const [source, setSource] = useState<[number, number] | null>(null);
   const [destination, setDestination] = useState<[number, number] | null>(null);
+  const [locating, setLocating] = useState(false);
 
   const [vehicle, setVehicle] = useState<VehicleMode>("motorcycle");
   const [beta, setBeta] = useState<number>(0.15);
-  const [explanation, setExplanation] = useState<string | null>(null);
-  const [keyDisabled, setKeyDisabled] = useState<boolean>(false);
 
   const [showIssuesLayer, setShowIssuesLayer] = useState(true);
   const [showTrafficLayer, setShowTrafficLayer] = useState(false);
 
   const [allRoutes, setAllRoutes] = useState<RouteOption[]>([]);
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
-  const [pulse, setPulse] = useState(0);
-  const [nowMs, setNowMs] = useState(0);
+  const [recommendedIndex, setRecommendedIndex] = useState<number | null>(null);
+  const [explanation, setExplanation] = useState<string | null>(null);
+  const [closuresAvoided, setClosuresAvoided] = useState(0);
+  const [fallbackNote, setFallbackNote] = useState<string | null>(null);
+  const [computedKey, setComputedKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
 
+  const [pulse, setPulse] = useState(0);
+  const [nowMs, setNowMs] = useState(0);
+
+  // "New in the last hour" badges only need a coarse clock.
   useEffect(() => {
-    const t = window.setInterval(() => {
-      setPulse((p) => p + 1);
-      setNowMs(Date.now());
-    }, 100);
-    return () => window.clearInterval(t);
+    const first = window.setTimeout(() => setNowMs(Date.now()), 0);
+    const t = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(t);
+    };
   }, []);
+
+  // Escape cancels map placement.
+  useEffect(() => {
+    if (!mode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMode(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode]);
 
   const validReports = useMemo(() => {
     return reports
       .filter((r) => {
         const lat = r.latitude ?? r.lat;
         const lng = r.longitude ?? r.lng;
-        return (
-          lat != null &&
-          lng != null &&
-          !isNaN(lat) &&
-          !isNaN(lng) &&
-          isFinite(lat) &&
-          isFinite(lng)
-        );
+        return lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng);
       })
       .map((r) => ({
         ...r,
@@ -99,89 +114,147 @@ export function BaseMap({
   const clearRoutes = useCallback(() => {
     setAllRoutes([]);
     setSelectedRouteIndex(0);
+    setRecommendedIndex(null);
     setRouteError(null);
     setExplanation(null);
+    setClosuresAvoided(0);
+    setFallbackNote(null);
+    setComputedKey(null);
   }, []);
 
   const handlePlace = useCallback(
     (latlng: L.LatLng) => {
       if (mode === "source") {
         setSource([latlng.lat, latlng.lng]);
-        setMode(null);
-        clearRoutes();
+        // Flow straight on to the destination when it is still missing.
+        setMode(destination ? null : "destination");
       } else if (mode === "destination") {
         setDestination([latlng.lat, latlng.lng]);
         setMode(null);
-        clearRoutes();
       } else if (mode === "report" && onReportLocation) {
         onReportLocation(latlng.lat, latlng.lng);
         setMode(null);
       }
     },
-    [mode, clearRoutes, onReportLocation]
+    [mode, destination, onReportLocation]
   );
 
   const handleClearAll = useCallback(() => {
     setSource(null);
     setDestination(null);
+    setMode(null);
     clearRoutes();
   }, [clearRoutes]);
 
-  const currentRouteCoords = allRoutes[selectedRouteIndex]?.coords;
+  const handleSwap = useCallback(() => {
+    setSource(destination);
+    setDestination(source);
+  }, [source, destination]);
 
-  const hazards = useMemo(() => {
-    if (!currentRouteCoords || currentRouteCoords.length === 0) return [];
-    return validReports.filter((r) => {
-      const d = pointToPolyDist([r.latitude, r.longitude], currentRouteCoords);
-      return d <= HAZARD_RADIUS_METERS;
-    });
-  }, [currentRouteCoords, validReports]);
+  const handleUseMyLocation = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setRouteError("This browser can't share your location. Pick the start on the map instead.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setSource([pos.coords.latitude, pos.coords.longitude]);
+        setLocating(false);
+        setRouteError(null);
+        if (!destination) setMode("destination");
+      },
+      () => {
+        setLocating(false);
+        setRouteError("Couldn't get your location. Allow location access, or pick the start on the map.");
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 }
+    );
+  }, [destination]);
+
+  const selectedRoute = allRoutes[selectedRouteIndex];
+
+  // Hazards on the selected route: the server's segment-matched issues, plus any confirmed issue
+  // within the hazard radius of the line that segment matching missed (e.g. no segment geometry).
+  const hazards = useMemo<RouteHazard[]>(() => {
+    if (!selectedRoute?.coords?.length) return [];
+    const byId = new Map<string, RouteHazard>();
+    for (const i of selectedRoute.issues ?? []) {
+      byId.set(i.id, {
+        id: i.id,
+        latitude: i.lat,
+        longitude: i.lng,
+        category: i.category,
+        band: i.band,
+        blockedShare: i.blockedShare,
+      });
+    }
+    for (const r of validReports) {
+      if (byId.has(r.id)) continue;
+      if (pointToPolyDist([r.latitude, r.longitude], selectedRoute.coords) <= HAZARD_RADIUS_METERS) {
+        byId.set(r.id, {
+          id: r.id,
+          latitude: r.latitude,
+          longitude: r.longitude,
+          title: r.title,
+          category: r.category,
+        });
+      }
+    }
+    return [...byId.values()];
+  }, [selectedRoute, validReports]);
+
+  // Animate the hazard rings only while there is something to animate.
+  useEffect(() => {
+    if (hazards.length === 0) return;
+    const t = window.setInterval(() => setPulse((p) => p + 1), 120);
+    return () => window.clearInterval(t);
+  }, [hazards.length]);
 
   const optimize = useCallback(async () => {
     if (!source || !destination) return;
     setLoading(true);
-    setRouteError(null);
     clearRoutes();
+    const key = paramsKey(source, destination, vehicle, beta);
 
     try {
-      // Query server safe route proxy with vehicle and safety bias (beta)
-      const fetchResult = await fetchAllRoutes([source, destination], 3, {
-        vehicle,
-        beta,
-      });
+      const result = await fetchAllRoutes([source, destination], 3, { vehicle, beta });
 
-      if (fetchResult.disabled) {
-        setKeyDisabled(true);
-      }
-
-      const initialRoutes = fetchResult.routes;
-      if (initialRoutes.length === 0) {
-        setRouteError("No driving route found between selected points.");
-        setLoading(false);
+      if (result.routes.length === 0) {
+        setRouteError(result.error ?? "No road route was found between those points.");
         return;
       }
 
-      setExplanation(fetchResult.explanation || null);
-
-      const scoredInitials: RouteOption[] = initialRoutes.map((r) => {
-        const hz = validReports.filter(
+      const scored: RouteOption[] = result.routes.map((r) => {
+        const nearby = validReports.filter(
           (h) => pointToPolyDist([h.latitude, h.longitude], r.coords) <= HAZARD_RADIUS_METERS
-        );
+        ).length;
+        const count = Math.max(r.issues?.length ?? 0, nearby);
         return {
           coords: r.coords,
           distance: r.distance,
           duration: r.duration,
           hazardCost: r.hazardCost,
           routeScore: r.routeScore,
-          hazards: hz.length,
-          status: (hz.length === 0 ? "safe" : "warn") as "safe" | "warn",
+          issues: r.issues,
+          hazards: count,
+          status: count === 0 ? "safe" : "warn",
           isDetour: false,
         };
       });
 
-      const bestIdx = fetchResult.selectedRouteIndex ?? 0;
-      setAllRoutes(scoredInitials);
-      setSelectedRouteIndex(bestIdx < scoredInitials.length ? bestIdx : 0);
+      const best = result.selectedRouteIndex ?? 0;
+      const bestIdx = best >= 0 && best < scored.length ? best : 0;
+      setAllRoutes(scored);
+      setSelectedRouteIndex(bestIdx);
+      setRecommendedIndex(bestIdx);
+      setExplanation(result.explanation ?? null);
+      setClosuresAvoided(result.closuresAvoided ?? 0);
+      setFallbackNote(
+        result.fallbackNote ??
+          (result.synthetic ? "Approximate route: live road routing is unavailable right now." : null)
+      );
+      setComputedKey(key);
     } catch (err) {
       console.error("Route optimization failed:", err);
       setRouteError("Route computation failed. Please try again.");
@@ -189,6 +262,9 @@ export function BaseMap({
       setLoading(false);
     }
   }, [source, destination, validReports, clearRoutes, vehicle, beta]);
+
+  const stale =
+    allRoutes.length > 0 && computedKey !== paramsKey(source, destination, vehicle, beta);
 
   const mapCenter: [number, number] =
     propCenter ||
@@ -200,13 +276,17 @@ export function BaseMap({
 
   return (
     <div
-      className={`h-full w-full rounded-2xl overflow-hidden border border-white/10 relative ${className}`}
+      className={`h-full w-full rounded-2xl overflow-hidden border border-white/10 relative ${
+        mode === "source" || mode === "destination" ? "cursor-crosshair" : ""
+      } ${className}`}
     >
-      {/* Fallback state when a ward has no geometry */}
       {activeWard && activeWard.hasGeometry === false && !activeWard.boundaryGeoJson && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[1000] px-4 py-2 bg-[#FAF9F5] text-[#293732] text-xs font-semibold rounded-xl shadow-lg border border-[#DDDCD3] flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-          <span>Geographical boundary not registered for {activeWard.fullName || activeWard.name}. Displaying approximate center.</span>
+          <span>
+            Geographical boundary not registered for {activeWard.fullName || activeWard.name}. Displaying
+            approximate center.
+          </span>
         </div>
       )}
 
@@ -224,12 +304,16 @@ export function BaseMap({
         setMode={setMode}
         source={source}
         destination={destination}
+        onUseMyLocation={handleUseMyLocation}
+        locating={locating}
+        onSwap={handleSwap}
         loading={loading}
         onOptimize={optimize}
         onClear={handleClearAll}
-        showReportButton={showReportButton}
         allRoutes={allRoutes}
         selectedRouteIndex={selectedRouteIndex}
+        recommendedIndex={recommendedIndex}
+        onSelectRoute={setSelectedRouteIndex}
         hazards={hazards}
         routeError={routeError}
         vehicle={vehicle}
@@ -237,7 +321,9 @@ export function BaseMap({
         beta={beta}
         setBeta={setBeta}
         explanation={explanation}
-        keyDisabled={keyDisabled}
+        closuresAvoided={closuresAvoided}
+        fallbackNote={fallbackNote}
+        stale={stale}
       />
 
       <MapContainer
@@ -253,7 +339,6 @@ export function BaseMap({
         <MapSync reports={reports} hasSelectedWard={hasSelectedWard} />
         <MapClickHandler mode={mode} onPlace={handlePlace} />
 
-        {/* Real Ward Boundary Polygon (Civic Atlas Styling) */}
         {activeWard?.boundaryGeoJson && (
           <GeoJSON
             key={`ward-boundary-${activeWard.id || activeWard.code}`}
@@ -268,6 +353,10 @@ export function BaseMap({
           />
         )}
 
+        {showTrafficLayer && <TrafficTilesLayer />}
+
+        {showIssuesLayer && <IssueClustersLayer reports={validReports} nowMs={nowMs} />}
+
         <RouteLayer
           source={source}
           destination={destination}
@@ -277,12 +366,6 @@ export function BaseMap({
           pulse={pulse}
           onSelectRoute={setSelectedRouteIndex}
         />
-
-        {showTrafficLayer && <TrafficTilesLayer />}
-
-        {showIssuesLayer && (
-          <IssueClustersLayer reports={validReports} nowMs={nowMs} />
-        )}
       </MapContainer>
     </div>
   );

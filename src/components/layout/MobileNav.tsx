@@ -14,13 +14,15 @@ import {
   CheckCircle2, 
   TrendingUp, 
   MapPin,
-  Settings
+  Settings,
+  Route,
 } from 'lucide-react';
 
 interface NavLink {
   href: string;
   icon: string;
   label: string;
+  mobile?: boolean;
 }
 
 interface MobileNavProps {
@@ -41,13 +43,14 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   TrendingUp,
   MapPin,
   Settings,
+  Route,
 };
 
 export function MobileNav({ links }: MobileNavProps) {
   const pathname = usePathname();
 
   const navItems = links && links.length > 0
-    ? links.slice(0, 5).map((l) => ({
+    ? links.filter((l) => l.mobile !== false).slice(0, 5).map((l) => ({
         href: l.href,
         label: l.label.length > 10 ? l.label.split(' ')[0] : l.label,
         icon: iconMap[l.icon] || Compass,

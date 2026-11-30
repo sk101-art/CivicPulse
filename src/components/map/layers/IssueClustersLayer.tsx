@@ -212,7 +212,8 @@ export function IssueClustersLayer({
             : r.createdAt instanceof Date
             ? r.createdAt.getTime()
             : null;
-        const isNew = createdAt != null && nowMs - createdAt < 3600 * 1000;
+        // nowMs is 0 until the client clock is read; never call everything "new" before then.
+        const isNew = createdAt != null && nowMs > 0 && nowMs - createdAt < 3600 * 1000;
 
         return (
           <CircleMarker

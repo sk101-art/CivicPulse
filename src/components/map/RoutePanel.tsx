@@ -1,32 +1,127 @@
+"use client";
+
 import React, { useState } from "react";
 import { PlacementMode, RouteOption } from "./types";
-import { pointToPolyDist } from "./utils";
-import { 
-  Navigation, Check, CheckCircle2, AlertTriangle, 
-  Car, Bike, Footprints, Shield, ArrowRight, RotateCcw
+import {
+  Navigation,
+  LocateFixed,
+  ArrowUpDown,
+  RotateCcw,
+  Bike,
+  Car,
+  Footprints,
+  Accessibility,
+  ShieldCheck,
+  AlertTriangle,
+  ExternalLink,
+  X,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 
 export type VehicleMode = "motorcycle" | "car" | "pedestrian" | "wheelchair";
+
+/** One stable colour per alternative, shared with RouteLayer so cards and lines match. */
+export const ROUTE_COLORS = ["#355858", "#B98B3A", "#6E7FA6"] as const;
+
+export function routeColor(index: number): string {
+  return ROUTE_COLORS[index % ROUTE_COLORS.length];
+}
+
+const VEHICLES: Array<{ id: VehicleMode; label: string; Icon: typeof Car }> = [
+  { id: "motorcycle", label: "Two-wheeler", Icon: Bike },
+  { id: "car", label: "Car", Icon: Car },
+  { id: "pedestrian", label: "Walking", Icon: Footprints },
+  { id: "wheelchair", label: "Wheelchair", Icon: Accessibility },
+];
+
+export interface RouteHazard {
+  id: string;
+  latitude: number;
+  longitude: number;
+  title?: string;
+  category: string;
+  band?: string;
+  blockedShare?: string;
+}
 
 export interface RoutePanelProps {
   mode: PlacementMode;
   setMode: (mode: PlacementMode) => void;
   source: [number, number] | null;
   destination: [number, number] | null;
+  onUseMyLocation: () => void;
+  locating: boolean;
+  onSwap: () => void;
   loading: boolean;
   onOptimize: () => void;
   onClear: () => void;
-  showReportButton?: boolean;
   allRoutes: RouteOption[];
   selectedRouteIndex: number;
-  hazards: Array<{ id: string; latitude: number; longitude: number; title?: string; category: string }>;
+  recommendedIndex: number | null;
+  onSelectRoute: (index: number) => void;
+  hazards: RouteHazard[];
   routeError: string | null;
-  vehicle?: VehicleMode;
-  setVehicle?: (v: VehicleMode) => void;
-  beta?: number;
-  setBeta?: (b: number) => void;
-  explanation?: string | null;
-  keyDisabled?: boolean;
+  vehicle: VehicleMode;
+  setVehicle: (v: VehicleMode) => void;
+  beta: number;
+  setBeta: (b: number) => void;
+  explanation: string | null;
+  closuresAvoided: number;
+  fallbackNote: string | null;
+  /** True when vehicle, safety or points changed since the routes on screen were computed. */
+  stale: boolean;
+}
+
+function formatKm(meters: number): string {
+  return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${Math.round(meters)} m`;
+}
+
+function formatMin(seconds: number): string {
+  const m = Math.max(1, Math.round(seconds / 60));
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+}
+
+function humanCategory(c: string): string {
+  return c.replace(/_/g, " ").toLowerCase().replace(/^\w/, (x) => x.toUpperCase());
+}
+
+function safetyLabel(beta: number): string {
+  if (beta <= 0.05) return "Fastest";
+  if (beta <= 0.2) return "Balanced";
+  if (beta <= 0.35) return "Safer";
+  return "Safest";
+}
+
+function fmtPoint(p: [number, number] | null): string {
+  return p ? `${p[0].toFixed(4)}, ${p[1].toFixed(4)}` : "Not set";
+}
+
+/**
+ * Google Maps link that follows the chosen route, not Google's own pick: up to 8 evenly spaced
+ * points from the route are passed as waypoints so navigation keeps the hazard-avoiding path.
+ */
+export function googleMapsRouteUrl(
+  coords: [number, number][],
+  vehicle: VehicleMode
+): string | null {
+  if (coords.length < 2) return null;
+  const [o, d] = [coords[0], coords[coords.length - 1]];
+  const inner = coords.slice(1, -1);
+  const count = Math.min(8, inner.length);
+  const via: string[] = [];
+  for (let i = 1; i <= count; i++) {
+    const p = inner[Math.floor((i * inner.length) / (count + 1))];
+    if (p) via.push(`${p[0].toFixed(6)},${p[1].toFixed(6)}`);
+  }
+  const params = new URLSearchParams({
+    api: "1",
+    origin: `${o[0].toFixed(6)},${o[1].toFixed(6)}`,
+    destination: `${d[0].toFixed(6)},${d[1].toFixed(6)}`,
+    travelmode: vehicle === "pedestrian" || vehicle === "wheelchair" ? "walking" : "driving",
+  });
+  if (via.length) params.set("waypoints", via.join("|"));
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
 
 export function RoutePanel({
@@ -34,203 +129,356 @@ export function RoutePanel({
   setMode,
   source,
   destination,
+  onUseMyLocation,
+  locating,
+  onSwap,
   loading,
   onOptimize,
   onClear,
   allRoutes,
   selectedRouteIndex,
+  recommendedIndex,
+  onSelectRoute,
   hazards,
   routeError,
-  vehicle = "car",
+  vehicle,
   setVehicle,
+  beta,
+  setBeta,
   explanation,
+  closuresAvoided,
+  fallbackNote,
+  stale,
 }: RoutePanelProps) {
-  const [selectedRouteChoice, setSelectedRouteChoice] = useState<'A' | 'B'>('A');
-  const [applied, setApplied] = useState(false);
-
-  const currentRoute = allRoutes[selectedRouteIndex];
+  const [collapsed, setCollapsed] = useState(false);
+  const canRoute = Boolean(source && destination) && !loading;
+  const selected = allRoutes[selectedRouteIndex];
+  const fastestIndex = allRoutes.length
+    ? allRoutes.reduce((best, r, i, arr) => (r.duration < arr[best].duration ? i : best), 0)
+    : -1;
+  const mapsUrl = selected ? googleMapsRouteUrl(selected.coords, vehicle) : null;
 
   return (
     <>
-      {/* Top Left Waypoint Placement Bar */}
-      <div className="absolute top-4 left-4 z-[1000] flex flex-wrap items-center gap-2 pointer-events-auto">
-        <div className="bg-[#FFFFFF] border border-[#DDDCD3] rounded-2xl p-1.5 shadow-[0_4px_16px_rgba(41,55,50,0.08)] flex items-center gap-1.5">
-          {/* Source Button */}
-          <button
-            type="button"
-            onClick={() => setMode("source")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-1.5 ${
-              mode === "source"
-                ? "bg-[#527B7A] text-white shadow-sm font-semibold"
-                : source
-                ? "bg-[#D4E3DF] text-[#355858] font-semibold"
-                : "bg-[#E9ECE6] text-[#293732] hover:bg-[#DDDCD3]"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-[#537C60]" />
-            {mode === "source" ? "Click map for Source" : source ? "Source Set" : "Set Source (S)"}
-          </button>
-
-          {/* Destination Button */}
-          <button
-            type="button"
-            onClick={() => setMode("destination")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-1.5 ${
-              mode === "destination"
-                ? "bg-[#B76F60] text-white shadow-sm font-semibold"
-                : destination
-                ? "bg-[#FCEBE6] text-[#B76F60] font-semibold"
-                : "bg-[#E9ECE6] text-[#293732] hover:bg-[#DDDCD3]"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-[#B76F60]" />
-            {mode === "destination" ? "Click map for Dest" : destination ? "Dest Set" : "Set Dest (D)"}
-          </button>
-
-          {(source || destination) && (
+      {/* Placement hint: bottom-centre so it clears the tile notice at the top */}
+      {(mode === "source" || mode === "destination") && (
+        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[1001] pointer-events-auto">
+          <div className="flex items-center gap-3 rounded-2xl border border-[#DDDCD3] bg-white px-4 py-2.5 shadow-[0_8px_30px_rgba(41,55,50,0.18)]">
+            <span
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ background: mode === "source" ? "#537C60" : "#B76F60" }}
+            />
+            <span className="text-sm font-semibold text-[#293732]">
+              Tap the map to set your {mode === "source" ? "start" : "destination"}
+            </span>
             <button
               type="button"
-              onClick={onClear}
-              className="p-1.5 rounded-lg text-[#65736B] hover:text-[#293732] hover:bg-[#E9ECE6] transition-colors"
-              title="Clear Route Points"
+              onClick={() => setMode(null)}
+              className="rounded-lg p-1 text-[#65736B] hover:bg-[#E9ECE6] hover:text-[#293732]"
+              aria-label="Cancel"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <X className="h-4 w-4" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sized to the map, stopping above the zoom controls; only the card itself takes clicks. */}
+      <div className="pointer-events-none absolute bottom-24 left-4 top-4 z-[1000] flex w-[22rem] max-w-[calc(100%-32px)] flex-col">
+        <div className="pointer-events-auto flex max-h-full flex-col overflow-hidden rounded-2xl border border-[#DDDCD3] bg-white shadow-[0_8px_30px_rgba(41,55,50,0.12)]">
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="flex items-center justify-between border-b border-[#DDDCD3]/70 px-5 py-3.5 text-left"
+            aria-expanded={!collapsed}
+          >
+            <span>
+              <span className="block font-display text-base font-bold text-[#293732]">Plan a safe route</span>
+              <span className="block text-[11px] text-[#65736B]">
+                Avoids confirmed potholes, flooding and closures
+              </span>
+            </span>
+            {collapsed ? (
+              <ChevronDown className="h-4 w-4 text-[#65736B]" />
+            ) : (
+              <ChevronUp className="h-4 w-4 text-[#65736B]" />
+            )}
+          </button>
+
+          {!collapsed && (
+            <div className="space-y-4 overflow-y-auto px-5 py-4">
+              {/* 1. Points */}
+              <section className="space-y-2">
+                <div className="flex items-stretch gap-2">
+                  <div className="flex-1 space-y-2">
+                    <PointRow
+                      label="Start"
+                      dot="#537C60"
+                      value={source}
+                      active={mode === "source"}
+                      onPick={() => setMode(mode === "source" ? null : "source")}
+                    />
+                    <PointRow
+                      label="Destination"
+                      dot="#B76F60"
+                      value={destination}
+                      active={mode === "destination"}
+                      onPick={() => setMode(mode === "destination" ? null : "destination")}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onSwap}
+                    disabled={!source && !destination}
+                    className="self-center rounded-xl border border-[#DDDCD3] p-2 text-[#527B7A] hover:bg-[#E9ECE6] disabled:opacity-40"
+                    title="Swap start and destination"
+                    aria-label="Swap start and destination"
+                  >
+                    <ArrowUpDown className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={onUseMyLocation}
+                    disabled={locating}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DDDCD3] px-3 py-2 text-xs font-semibold text-[#355858] hover:bg-[#E9ECE6] disabled:opacity-50"
+                  >
+                    <LocateFixed className="h-3.5 w-3.5" />
+                    {locating ? "Locating…" : "Start from my location"}
+                  </button>
+                  {(source || destination) && (
+                    <button
+                      type="button"
+                      onClick={onClear}
+                      className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#65736B] hover:bg-[#E9ECE6] hover:text-[#293732]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              {/* 2. Travel mode */}
+              <section className="space-y-1.5">
+                <h4 className="text-[10px] font-mono uppercase tracking-wider text-[#65736B]">How you travel</h4>
+                <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Travel mode">
+                  {VEHICLES.map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={vehicle === id}
+                      onClick={() => setVehicle(id)}
+                      className={`flex flex-col items-center gap-1 rounded-xl border px-1 py-2 text-[10px] font-semibold transition-colors ${
+                        vehicle === id
+                          ? "border-[#355858] bg-[#355858] text-white"
+                          : "border-[#DDDCD3] bg-[#F7F8F5] text-[#293732] hover:border-[#527B7A]"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              {/* 3. Fastest ↔ safest */}
+              <section className="space-y-1.5">
+                <div className="flex items-baseline justify-between">
+                  <h4 className="text-[10px] font-mono uppercase tracking-wider text-[#65736B]">Speed vs safety</h4>
+                  <span className="text-xs font-semibold text-[#355858]">{safetyLabel(beta)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.5}
+                  step={0.05}
+                  value={beta}
+                  onChange={(e) => setBeta(Number(e.target.value))}
+                  className="w-full accent-[#355858]"
+                  aria-label="Speed versus safety"
+                />
+                <div className="flex justify-between text-[10px] text-[#65736B]">
+                  <span>Fastest</span>
+                  <span>Safest</span>
+                </div>
+                <p className="text-[11px] leading-snug text-[#65736B]">
+                  Safer settings accept a longer trip to stay off roads with reported hazards. Full road closures
+                  are always avoided.
+                </p>
+              </section>
+
+              <button
+                type="button"
+                onClick={onOptimize}
+                disabled={!canRoute}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#355858] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(53,88,88,0.3)] transition-colors hover:bg-[#293732] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Navigation className="h-4 w-4" />
+                {loading ? "Finding routes…" : allRoutes.length && stale ? "Update routes" : "Find routes"}
+              </button>
+              {!source || !destination ? (
+                <p className="-mt-2 text-center text-[11px] text-[#65736B]">Set a start and a destination first.</p>
+              ) : null}
+
+              {routeError && (
+                <div className="flex gap-2 rounded-xl border border-[#E8C9C0] bg-[#FCEBE6] px-3 py-2.5 text-xs text-[#8A4A3D]">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{routeError}</span>
+                </div>
+              )}
+
+              {/* Results */}
+              {allRoutes.length > 0 && (
+                <section className="space-y-2 border-t border-[#DDDCD3]/70 pt-4">
+                  {closuresAvoided > 0 && (
+                    <div className="flex gap-2 rounded-xl bg-[#EBF2F0] px-3 py-2.5 text-xs font-medium text-[#2F4F4F]">
+                      <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Routing around {closuresAvoided} reported road closure{closuresAvoided === 1 ? "" : "s"}.
+                      </span>
+                    </div>
+                  )}
+                  {fallbackNote && (
+                    <div className="rounded-xl border border-[#EBD9B0] bg-[#FBF5E6] px-3 py-2 text-[11px] text-[#7A5B1E]">
+                      {fallbackNote}
+                    </div>
+                  )}
+                  {stale && (
+                    <p className="text-[11px] font-medium text-[#B98B3A]">
+                      Settings changed — tap “Update routes” to recompute.
+                    </p>
+                  )}
+
+                  {allRoutes.map((r, i) => {
+                    const count = r.issues?.length ?? r.hazards;
+                    const isSel = i === selectedRouteIndex;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => onSelectRoute(i)}
+                        aria-pressed={isSel}
+                        className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
+                          isSel ? "border-[#355858] bg-[#EBF2F0]" : "border-[#DDDCD3] bg-[#F7F8F5] hover:border-[#527B7A]"
+                        }`}
+                      >
+                        <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: routeColor(i) }} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-bold text-[#293732]">Route {String.fromCharCode(65 + i)}</span>
+                            {i === recommendedIndex && (
+                              <span className="rounded bg-[#355858] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                Recommended
+                              </span>
+                            )}
+                            {i === fastestIndex && allRoutes.length > 1 && (
+                              <span className="rounded bg-[#E9ECE6] px-1.5 py-0.5 text-[10px] font-semibold text-[#293732]">
+                                Fastest
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block font-mono text-xs text-[#65736B]">
+                            {formatMin(r.duration)} · {formatKm(r.distance)}
+                          </span>
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                            count === 0 ? "bg-[#E2EBE5] text-[#3F6B4A]" : "bg-[#FCEBE6] text-[#B76F60]"
+                          }`}
+                        >
+                          {count === 0 ? "No hazards" : `${count} hazard${count === 1 ? "" : "s"}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  {explanation && <p className="text-xs leading-snug text-[#293732]">{explanation}</p>}
+
+                  {hazards.length > 0 && (
+                    <div className="space-y-1.5">
+                      <h4 className="text-[10px] font-mono uppercase tracking-wider text-[#65736B]">
+                        On Route {String.fromCharCode(65 + selectedRouteIndex)}
+                      </h4>
+                      <ul className="space-y-1">
+                        {hazards.slice(0, 6).map((h) => (
+                          <li key={h.id} className="flex items-center gap-2 text-xs text-[#293732]">
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-[#B76F60]" />
+                            <span className="min-w-0 flex-1 truncate">{h.title || humanCategory(h.category)}</span>
+                            {h.blockedShare === "full" ? (
+                              <span className="shrink-0 text-[10px] font-semibold text-[#B76F60]">Closed</span>
+                            ) : h.band ? (
+                              <span className="shrink-0 text-[10px] text-[#65736B]">{humanCategory(h.band)}</span>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                      {hazards.length > 6 && (
+                        <p className="text-[11px] text-[#65736B]">and {hazards.length - 6} more</p>
+                      )}
+                    </div>
+                  )}
+
+                  {mapsUrl && (
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#355858] px-4 py-2 text-xs font-semibold text-[#355858] hover:bg-[#EBF2F0]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Navigate this route in Google Maps
+                    </a>
+                  )}
+                </section>
+              )}
+            </div>
           )}
         </div>
       </div>
 
-      {/* Floating Route Details Panel (Exact match to Row 4, Col 2) */}
-      <div className="absolute top-4 right-4 z-[1000] w-80 max-w-[calc(100vw-32px)] pointer-events-auto">
-        <div className="bg-[#FFFFFF] border border-[#DDDCD3] rounded-2xl p-5 shadow-[0_8px_30px_rgba(41,55,50,0.12)] space-y-4">
-          <div className="flex items-center justify-between border-b border-[#DDDCD3]/60 pb-3">
-            <h3 className="font-display font-bold text-base text-[#293732]">
-              Route Details
-            </h3>
-            <span className="text-[10px] font-mono text-[#527B7A] bg-[#D4E3DF] px-2 py-0.5 rounded-md font-semibold">
-              OPTIMIZED
-            </span>
-          </div>
-
-          {/* Origin selector */}
-          <div className="space-y-1">
-            <label className="text-[10px] font-mono uppercase tracking-wider text-[#65736B] block">
-              Origin
-            </label>
-            <div className="relative">
-              <select className="w-full appearance-none bg-[#E9ECE6] hover:bg-[#E2E6DF] border border-[#DDDCD3] rounded-xl px-3 py-2 pr-8 text-xs font-medium text-[#293732] shadow-inner focus:outline-none focus:ring-1 focus:ring-[#527B7A]">
-                <option value="depot">Municipal Depot (Ward 12)</option>
-                <option value="hq">City Operations HQ</option>
-                <option value="station">North Maintenance Station</option>
-              </select>
-              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#65736B] text-[10px]">▼</span>
-            </div>
-          </div>
-
-          {/* Vehicle selector */}
-          <div className="space-y-1">
-            <label className="text-[10px] font-mono uppercase tracking-wider text-[#65736B] block">
-              Vehicle
-            </label>
-            <div className="relative">
-              <select 
-                value={vehicle}
-                onChange={(e) => setVehicle && setVehicle(e.target.value as VehicleMode)}
-                className="w-full appearance-none bg-[#E9ECE6] hover:bg-[#E2E6DF] border border-[#DDDCD3] rounded-xl px-3 py-2 pr-8 text-xs font-medium text-[#293732] shadow-inner focus:outline-none focus:ring-1 focus:ring-[#527B7A]"
-              >
-                <option value="car">Light Vehicle</option>
-                <option value="motorcycle">Two-Wheeler Inspection</option>
-                <option value="truck">Heavy Maintenance Truck</option>
-              </select>
-              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#65736B] text-[10px]">▼</span>
-            </div>
-          </div>
-
-          {/* Route Options (Route A vs Route B) */}
-          <div className="space-y-2 pt-1">
-            {/* Route A Card */}
-            <div 
-              onClick={() => setSelectedRouteChoice('A')}
-              className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
-                selectedRouteChoice === 'A'
-                  ? 'bg-[#EBF2F0] border-[#527B7A] shadow-sm'
-                  : 'bg-[#F7F8F5] border-[#DDDCD3] hover:border-[#527B7A]/50'
-              }`}
-            >
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-[#293732]">Route A</span>
-                  <span className="text-[10px] font-semibold text-[#537C60] bg-[#E2EBE5] px-1.5 py-0.2 rounded">
-                    Recommended
-                  </span>
-                </div>
-                <div className="text-xs font-mono text-[#65736B] mt-0.5">
-                  12.8 km • 28 min
-                </div>
-              </div>
-              {selectedRouteChoice === 'A' && (
-                <div className="w-5 h-5 rounded-full bg-[#527B7A] text-white flex items-center justify-center">
-                  <Check className="w-3 h-3 stroke-[3]" />
-                </div>
-              )}
-            </div>
-
-            {/* Route B Card */}
-            <div 
-              onClick={() => setSelectedRouteChoice('B')}
-              className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
-                selectedRouteChoice === 'B'
-                  ? 'bg-[#EBF2F0] border-[#527B7A] shadow-sm'
-                  : 'bg-[#F7F8F5] border-[#DDDCD3] hover:border-[#527B7A]/50'
-              }`}
-            >
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-[#293732]">Route B</span>
-                </div>
-                <div className="text-xs font-mono text-[#65736B] mt-0.5">
-                  15.4 km • 35 min
-                </div>
-              </div>
-              {selectedRouteChoice === 'B' && (
-                <div className="w-5 h-5 rounded-full bg-[#527B7A] text-white flex items-center justify-center">
-                  <Check className="w-3 h-3 stroke-[3]" />
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Apply Route Button (Row 4, Col 2) */}
-          <button
-            type="button"
-            onClick={() => {
-              setApplied(true);
-              if (onOptimize) onOptimize();
-              setTimeout(() => setApplied(false), 2500);
-            }}
-            className="w-full py-2.5 px-4 rounded-xl bg-[#355858] hover:bg-[#293732] text-white text-xs font-semibold shadow-[0_2px_8px_rgba(53,88,88,0.3)] active:translate-y-[1px] transition-all flex items-center justify-center gap-2"
-          >
-            {applied ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5 text-white" />
-                Route Applied to Field Team
-              </>
-            ) : (
-              'Apply Route'
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Loading Overlay */}
       {loading && (
-        <div className="absolute inset-0 z-[999] bg-white/40 backdrop-blur-[2px] flex items-center justify-center">
-          <div className="px-6 py-3 rounded-2xl bg-[#FFFFFF] border border-[#DDDCD3] shadow-xl text-xs font-semibold text-[#293732] flex items-center gap-2.5">
-            <div className="w-4 h-4 border-2 border-[#527B7A] border-t-transparent rounded-full animate-spin" />
-            Calculating cartographic routing...
+        <div className="absolute inset-0 z-[999] flex items-center justify-center bg-white/40 backdrop-blur-[2px]">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-[#DDDCD3] bg-white px-6 py-3 text-xs font-semibold text-[#293732] shadow-xl">
+            <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#527B7A] border-t-transparent" />
+            Finding the safest routes…
           </div>
         </div>
       )}
     </>
+  );
+}
+
+function PointRow({
+  label,
+  dot,
+  value,
+  active,
+  onPick,
+}: {
+  label: string;
+  dot: string;
+  value: [number, number] | null;
+  active: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors ${
+        active ? "border-[#355858] bg-[#EBF2F0]" : "border-[#DDDCD3] bg-[#F7F8F5] hover:border-[#527B7A]"
+      }`}
+    >
+      <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: dot }} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[10px] font-mono uppercase tracking-wider text-[#65736B]">{label}</span>
+        <span className={`block truncate text-xs ${value ? "font-mono text-[#293732]" : "text-[#65736B]"}`}>
+          {active ? "Tap the map…" : value ? fmtPoint(value) : "Tap to pick on map"}
+        </span>
+      </span>
+    </button>
   );
 }

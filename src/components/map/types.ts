@@ -24,4 +24,6 @@ export interface RouteOption {
   isDetour?: boolean;
   hazardCost?: number;
   routeScore?: number;
+  /** Confirmed issues the server matched onto this route's road segments. */
+  issues?: Array<{ id: string; category: string; band?: string; blockedShare?: string; lat: number; lng: number }>;
 }
