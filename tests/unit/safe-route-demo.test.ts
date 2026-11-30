@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-vi.mock("next-auth/next", () => ({
-  getServerSession: vi.fn().mockResolvedValue({
-    user: { id: "test-safe-route-user", email: "route@example.com", role: "CITIZEN" },
-    expires: new Date(Date.now() + 3600_000).toISOString(),
-  }),
-}));
+vi.mock("next-auth/next", () => ({ getServerSession: vi.fn() }));
+const SESSION = {
+  user: { id: "test-safe-route-user", email: "route@example.com", role: "CITIZEN" },
+  expires: new Date(Date.now() + 3600_000).toISOString(),
+};
 
 // No network: the router returns one canned route and records what it was asked to avoid.
 const calculateTomTomRoute = vi.fn();
@@ -18,6 +17,7 @@ vi.mock("@/lib/routing/matchSegments", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import { getServerSession } from "next-auth/next";
 import { Band, Category } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { POST as safeRoutePOST } from "@/app/api/routes/safe/route";
@@ -34,7 +34,11 @@ function routeRequest(body: unknown) {
 }
 
 describe("safe-route API honours desk band overrides", () => {
+  let findManySpy: { mockRestore: () => void } | null = null;
+
   beforeEach(() => {
+    // Re-armed every test so no other test's mock reset can turn this into a 401.
+    vi.mocked(getServerSession).mockResolvedValue(SESSION as never);
     calculateTomTomRoute.mockResolvedValue({
       routes: [
         {
@@ -53,12 +57,15 @@ describe("safe-route API honours desk band overrides", () => {
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
+    findManySpy?.mockRestore();
+    findManySpy = null;
     calculateTomTomRoute.mockReset();
   });
 
   it("asks for closures by effective band and avoids one the desk escalated to CRITICAL", async () => {
-    const findMany = vi.spyOn(prisma.issue, "findMany").mockResolvedValue([
+    const findMany = vi.spyOn(prisma.issue, "findMany");
+    findManySpy = findMany;
+    findMany.mockResolvedValue([
       {
         id: "closure-1",
         category: Category.WATERLOGGING,
@@ -95,13 +102,16 @@ describe("safe-route API honours desk band overrides", () => {
   });
 
   it("reports no avoided closures when none are confirmed", async () => {
-    vi.spyOn(prisma.issue, "findMany").mockResolvedValue([] as never);
+    const findMany = vi.spyOn(prisma.issue, "findMany");
+    findManySpy = findMany;
+    findMany.mockResolvedValue([] as never);
     const res = await safeRoutePOST(
       routeRequest({
         origin: { latitude: 12.99, longitude: 77.69 },
         destination: { latitude: 12.995, longitude: 77.695 },
       })
     );
+    expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.closuresAvoided).toBe(0);
     expect((calculateTomTomRoute.mock.calls[0][0] as { avoidAreas?: unknown }).avoidAreas).toBeUndefined();
