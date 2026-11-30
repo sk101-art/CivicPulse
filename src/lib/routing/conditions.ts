@@ -12,6 +12,7 @@
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { getHourIST, isWeekendIST } from "@/lib/time/ist";
 import type { HazardConditions, TripWeather } from "./safeRoute";
 
 interface Row {
@@ -33,9 +34,7 @@ interface Row {
 
 /** IST weekday/weekend and hour, matching PlaceTrafficProfile. */
 export function istHourInfo(now: Date): { dayType: "WEEKDAY" | "WEEKEND"; hour: number } {
-  const ist = new Date(now.getTime() + 5.5 * 3600 * 1000);
-  const dow = ist.getUTCDay();
-  return { dayType: dow === 0 || dow === 6 ? "WEEKEND" : "WEEKDAY", hour: ist.getUTCHours() };
+  return { dayType: isWeekendIST(now) ? "WEEKEND" : "WEEKDAY", hour: getHourIST(now) };
 }
 
 const num = (v: unknown) => (v == null ? null : Number(v));
