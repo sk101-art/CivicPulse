@@ -5,7 +5,7 @@ import { MapContainer, GeoJSON } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { ReportPoint, PlacementMode, RouteOption } from "./types";
-import { pointToPolyDist, fetchAllRoutes, HAZARD_RADIUS_METERS } from "./utils";
+import { fetchAllRoutes, type RouteContext, type RouteIssue } from "./utils";
 import { MapSync, MapClickHandler, CustomZoomControls, WardViewportSync } from "./MapControls";
 import { RouteLayer } from "./RouteLayer";
 import { RoutePanel, VehicleMode, RouteHazard } from "./RoutePanel";
@@ -32,6 +32,22 @@ function paramsKey(
   beta: number
 ): string {
   return JSON.stringify([source, destination, vehicle, beta]);
+}
+
+function toHazard(i: RouteIssue): RouteHazard {
+  return {
+    id: i.id,
+    latitude: i.lat,
+    longitude: i.lng,
+    title: i.title,
+    category: i.category,
+    band: i.band,
+    blockedShare: i.blockedShare,
+    priority: i.priority,
+    serious: i.serious || i.closure,
+    unavoidable: i.unavoidable,
+    commuterImpact7d: i.commuterImpact7d,
+  };
 }
 
 export function BaseMap({
@@ -70,6 +86,22 @@ export function BaseMap({
   const [explanation, setExplanation] = useState<string | null>(null);
   const [closuresAvoided, setClosuresAvoided] = useState(0);
   const [fallbackNote, setFallbackNote] = useState<string | null>(null);
+  const [fastestIndex, setFastestIndex] = useState<number | null>(null);
+  const [routeContext, setRouteContext] = useState<RouteContext | null>(null);
+  // Whether the server can serve live traffic (asked once; the key itself never reaches the browser).
+  const [trafficEnabled, setTrafficEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/traffic/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d) setTrafficEnabled(Boolean(d.enabled));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [computedKey, setComputedKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
@@ -119,6 +151,8 @@ export function BaseMap({
     setExplanation(null);
     setClosuresAvoided(0);
     setFallbackNote(null);
+    setFastestIndex(null);
+    setRouteContext(null);
     setComputedKey(null);
   }, []);
 
@@ -174,35 +208,19 @@ export function BaseMap({
 
   const selectedRoute = allRoutes[selectedRouteIndex];
 
-  // Hazards on the selected route: the server's segment-matched issues, plus any confirmed issue
-  // within the hazard radius of the line that segment matching missed (e.g. no segment geometry).
-  const hazards = useMemo<RouteHazard[]>(() => {
-    if (!selectedRoute?.coords?.length) return [];
-    const byId = new Map<string, RouteHazard>();
-    for (const i of selectedRoute.issues ?? []) {
-      byId.set(i.id, {
-        id: i.id,
-        latitude: i.lat,
-        longitude: i.lng,
-        category: i.category,
-        band: i.band,
-        blockedShare: i.blockedShare,
-      });
-    }
-    for (const r of validReports) {
-      if (byId.has(r.id)) continue;
-      if (pointToPolyDist([r.latitude, r.longitude], selectedRoute.coords) <= HAZARD_RADIUS_METERS) {
-        byId.set(r.id, {
-          id: r.id,
-          latitude: r.latitude,
-          longitude: r.longitude,
-          title: r.title,
-          category: r.category,
-        });
-      }
-    }
-    return [...byId.values()];
-  }, [selectedRoute, validReports]);
+  // Every confirmed issue on the selected route, as the server measured it against the route line
+  // (low priority included), and the ones it steers clear of compared with the fastest route.
+  const hazards = useMemo<RouteHazard[]>(
+    () => (selectedRoute?.issues ?? []).map(toHazard),
+    [selectedRoute]
+  );
+  const avoidedHazards = useMemo<RouteHazard[]>(() => {
+    const ids = new Set(selectedRoute?.avoidedIds ?? []);
+    if (ids.size === 0) return [];
+    const byId = new Map<string, RouteIssue>();
+    for (const r of allRoutes) for (const i of r.issues ?? []) byId.set(i.id, i);
+    return [...ids].map((id) => byId.get(id)).filter((i): i is RouteIssue => Boolean(i)).map(toHazard);
+  }, [selectedRoute, allRoutes]);
 
   // Animate the hazard rings only while there is something to animate.
   useEffect(() => {
@@ -226,10 +244,8 @@ export function BaseMap({
       }
 
       const scored: RouteOption[] = result.routes.map((r) => {
-        const nearby = validReports.filter(
-          (h) => pointToPolyDist([h.latitude, h.longitude], r.coords) <= HAZARD_RADIUS_METERS
-        ).length;
-        const count = Math.max(r.issues?.length ?? 0, nearby);
+        const count = r.issues?.length ?? 0;
+        const serious = (r.issues ?? []).some((i) => i.serious || i.closure);
         return {
           coords: r.coords,
           distance: r.distance,
@@ -237,9 +253,11 @@ export function BaseMap({
           hazardCost: r.hazardCost,
           routeScore: r.routeScore,
           issues: r.issues,
+          delay: r.delay,
+          avoidedIds: r.avoidedIds,
           hazards: count,
-          status: count === 0 ? "safe" : "warn",
-          isDetour: false,
+          status: serious ? "warn" : (r.avoidedIds?.length ?? 0) > 0 ? "rerouted" : "safe",
+          isDetour: (r.avoidedIds?.length ?? 0) > 0,
         };
       });
 
@@ -250,6 +268,8 @@ export function BaseMap({
       setRecommendedIndex(bestIdx);
       setExplanation(result.explanation ?? null);
       setClosuresAvoided(result.closuresAvoided ?? 0);
+      setFastestIndex(result.fastestRouteIndex ?? null);
+      setRouteContext(result.context ?? null);
       setFallbackNote(
         result.fallbackNote ??
           (result.synthetic ? "Approximate route: live road routing is unavailable right now." : null)
@@ -261,7 +281,7 @@ export function BaseMap({
     } finally {
       setLoading(false);
     }
-  }, [source, destination, validReports, clearRoutes, vehicle, beta]);
+  }, [source, destination, clearRoutes, vehicle, beta]);
 
   const stale =
     allRoutes.length > 0 && computedKey !== paramsKey(source, destination, vehicle, beta);
@@ -295,6 +315,7 @@ export function BaseMap({
         onToggleIssues={setShowIssuesLayer}
         showTraffic={showTrafficLayer}
         onToggleTraffic={setShowTrafficLayer}
+        isTrafficKeySet={trafficEnabled !== false}
       />
 
       <CartoConfigNotice />
@@ -324,6 +345,9 @@ export function BaseMap({
         closuresAvoided={closuresAvoided}
         fallbackNote={fallbackNote}
         stale={stale}
+        fastestIndex={fastestIndex}
+        avoidedHazards={avoidedHazards}
+        context={routeContext}
       />
 
       <MapContainer
@@ -353,7 +377,7 @@ export function BaseMap({
           />
         )}
 
-        {showTrafficLayer && <TrafficTilesLayer />}
+        {showTrafficLayer && <TrafficTilesLayer enabled={trafficEnabled !== false} />}
 
         {showIssuesLayer && <IssueClustersLayer reports={validReports} nowMs={nowMs} />}
 
@@ -363,6 +387,7 @@ export function BaseMap({
           allRoutes={allRoutes}
           selectedRouteIndex={selectedRouteIndex}
           hazards={hazards}
+          avoidedHazards={avoidedHazards}
           pulse={pulse}
           onSelectRoute={setSelectedRouteIndex}
         />

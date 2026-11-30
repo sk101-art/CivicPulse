@@ -1,24 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  calculateTomTomRoute,
-  LatLngPoint,
-  SupportedTravelMode,
-} from "@/lib/external/tomtom";
-import {
-  VehicleType,
-  calculateHazardCost,
-  calculateRouteScore,
-  chooseBestRoute,
-  buildAvoidAreasForCriticalHazards,
-  EvaluatedRoute,
-  IssueSummary,
-} from "@/lib/routing/cost";
-import { matchSegmentsToRoute } from "@/lib/routing/matchSegments";
+import { createHash } from "crypto";
+import { calculateTomTomRoute, LatLngPoint, SupportedTravelMode } from "@/lib/external/tomtom";
+import type { VehicleType } from "@/lib/routing/cost";
+import { planSafeRoute, distanceToPolylineM, CLOSURE_CORRIDOR_METERS, type HazardInput } from "@/lib/routing/safeRoute";
+import { recordCommuterImpact, getCommuterImpact } from "@/lib/routing/impact";
 import { prisma } from "@/lib/db/prisma";
-import { Band } from "@prisma/client";
 import { withAuth } from "@/lib/api/auth";
 import { ACTIVE_CONFIRMED_STATUSES } from "@/lib/issues/visibility";
+
+/** Hazards are loaded for a corridor around the trip, not the whole city. */
+const CORRIDOR_PAD_DEG = 0.04; // ~4.4 km
+/** An hour with this much rain makes waterlogging hazards count double. */
+const RAIN_MM_PER_HOUR = 1;
 
 const pointSchema = z.union([
   z.object({
@@ -88,18 +82,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const {
-      origin,
-      destination,
-      waypoints,
-      travelMode,
-      vehicle,
-      beta,
-      maxAlternatives,
-      traffic,
-      departAt,
-      avoidAreas,
-    } = parsed.data;
+    const { origin, destination, waypoints, travelMode, vehicle, beta, maxAlternatives, traffic, departAt, avoidAreas } =
+      parsed.data;
 
     const selectedVehicle: VehicleType =
       vehicle ||
@@ -110,23 +94,18 @@ export async function POST(req: NextRequest) {
         : travelMode === "car"
         ? "car"
         : "motorcycle");
-
     const effectiveBeta = beta !== undefined ? beta : 0.15;
 
-    // Fetch critical blocking issues to build automatic avoidAreas.
-    // The effective band is the desk override when set, else the computed band — the same rule the
-    // rest of the app uses. A desk officer escalating a closure to CRITICAL must reroute citizens.
-    let hardAvoidAreas = avoidAreas ? [...avoidAreas] : [];
-    let closuresAvoided = 0;
+    // Confirmed, still-open issues in the trip corridor. Unconfirmed reports never reroute anyone.
+    const lats = [origin.latitude, destination.latitude, ...(waypoints ?? []).map((w) => w.latitude)];
+    const lngs = [origin.longitude, destination.longitude, ...(waypoints ?? []).map((w) => w.longitude)];
+    let hazards: HazardInput[] = [];
     try {
-      const criticalBlockingIssues = await prisma.issue.findMany({
+      const rows = await prisma.issue.findMany({
         where: {
-          status: { in: ACTIVE_CONFIRMED_STATUSES }, // unconfirmed reports never reroute citizens
-          blockedShare: "full",
-          OR: [
-            { bandOverride: Band.CRITICAL },
-            { bandOverride: null, band: Band.CRITICAL },
-          ],
+          status: { in: ACTIVE_CONFIRMED_STATUSES },
+          lat: { gte: Math.min(...lats) - CORRIDOR_PAD_DEG, lte: Math.max(...lats) + CORRIDOR_PAD_DEG },
+          lng: { gte: Math.min(...lngs) - CORRIDOR_PAD_DEG, lte: Math.max(...lngs) + CORRIDOR_PAD_DEG },
         },
         select: {
           id: true,
@@ -137,127 +116,134 @@ export async function POST(req: NextRequest) {
           blockedShare: true,
           lat: true,
           lng: true,
+          address: true,
+          segment: { select: { name: true } },
         },
+        take: 2000,
       });
-
-      if (criticalBlockingIssues.length > 0) {
-        const autoAvoids = buildAvoidAreasForCriticalHazards(
-          criticalBlockingIssues.map(({ bandOverride, ...i }) => ({
-            ...i,
-            priorityBand: (bandOverride ?? i.band).toString(),
-          }))
-        );
-        hardAvoidAreas = [...hardAvoidAreas, ...autoAvoids];
-        closuresAvoided = autoAvoids.length;
-      }
+      hazards = rows.map((i) => ({
+        id: i.id,
+        category: i.category,
+        priority: i.priority,
+        // Effective band: a desk officer's override wins over the computed band.
+        band: String(i.bandOverride ?? i.band),
+        blockedShare: i.blockedShare,
+        lat: i.lat,
+        lng: i.lng,
+        title: i.segment?.name ?? i.address?.replace(/\s*\(Demo\)$/, "") ?? null,
+      }));
     } catch {
-      // ignore db error in isolated tests
+      // isolated tests / no database: plan without hazards
     }
 
-    const result = await calculateTomTomRoute({
-      origin: origin as LatLngPoint,
-      destination: destination as LatLngPoint,
-      waypoints: waypoints as LatLngPoint[] | undefined,
-      travelMode: (travelMode || selectedVehicle) as SupportedTravelMode,
-      maxAlternatives: maxAlternatives ?? 2,
-      traffic,
-      departAt,
-      avoidAreas: hardAvoidAreas.length > 0 ? hardAvoidAreas : undefined,
+    // Rain now, in the wards at either end of the trip (forecasts are keyed by ward id).
+    let raining = false;
+    try {
+      const rain = await prisma.$queryRaw<Array<{ mm: number | null }>>`
+        SELECT max(f."precipMm") AS mm
+          FROM "WeatherForecast" f
+         WHERE f.hour = date_trunc('hour', now())
+           AND f."pointKey" IN (
+             SELECT w.id FROM "Ward" w
+              WHERE w.geom IS NOT NULL
+                AND (ST_Covers(w.geom, ST_SetSRID(ST_MakePoint(${origin.longitude}, ${origin.latitude}), 4326)::geography)
+                  OR ST_Covers(w.geom, ST_SetSRID(ST_MakePoint(${destination.longitude}, ${destination.latitude}), 4326)::geography)))`;
+      raining = (rain[0]?.mm ?? 0) >= RAIN_MM_PER_HOUR;
+    } catch {
+      // no weather data: treat as dry
+    }
+
+    const plan = await planSafeRoute({
+      origin,
+      destination,
+      vehicle: selectedVehicle,
+      beta: effectiveBeta,
+      hazards,
+      raining,
+      router: ({ avoid, maxAlternatives: alts }) =>
+        calculateTomTomRoute({
+          origin: origin as LatLngPoint,
+          destination: destination as LatLngPoint,
+          waypoints: waypoints as LatLngPoint[] | undefined,
+          travelMode: (travelMode || selectedVehicle) as SupportedTravelMode,
+          maxAlternatives: maxAlternatives === 0 ? 0 : alts,
+          traffic: traffic !== false, // live traffic in travel times unless the caller opts out
+          departAt,
+          avoidAreas: [...(avoidAreas ?? []), ...avoid].length ? [...(avoidAreas ?? []), ...avoid] : undefined,
+        }),
     });
 
-    // Evaluate hazard cost and route score for each route alternative
-    const evaluatedRoutes: EvaluatedRoute[] = [];
-
-    for (let idx = 0; idx < result.routes.length; idx++) {
-      const r = result.routes[idx];
-      let matchedIssues: IssueSummary[] = [];
-
+    // Commuter impact: anonymous per-issue daily counters (see src/lib/routing/impact.ts).
+    const rec = plan.routes[plan.recommendedIndex];
+    if (rec && !plan.disabled && !plan.synthetic) {
+      const closureIdsAvoided = hazards
+        .filter((h) => h.blockedShare === "full" && !rec.issues.some((i) => i.id === h.id))
+        .filter((h) => distanceToPolylineM(h.lat, h.lng, rec.coords) <= CLOSURE_CORRIDOR_METERS)
+        .map((h) => h.id);
+      const dedupeKey = createHash("sha256").update(`${auth.user.id}`).digest("hex").slice(0, 16);
       try {
-        const segmentIds = await matchSegmentsToRoute(r.coords);
-        if (segmentIds.length > 0) {
-          const dbIssues = await prisma.issue.findMany({
-            where: {
-              status: { in: ACTIVE_CONFIRMED_STATUSES }, // unconfirmed reports never reroute citizens
-              segmentId: { in: segmentIds },
-            },
-            select: {
-              id: true,
-              category: true,
-              priority: true,
-              band: true,
-              bandOverride: true,
-              blockedShare: true,
-              lat: true,
-              lng: true,
-              segmentId: true,
-            },
-          });
-          matchedIssues = dbIssues.map(({ bandOverride, ...i }) => ({
-            ...i,
-            priorityBand: (bandOverride ?? i.band).toString(),
-          }));
-        }
+        await recordCommuterImpact(plan, closureIdsAvoided, dedupeKey);
       } catch {
-        // Fallback for isolated tests or empty DB
+        // never fail a route because a counter could not be written
       }
-
-      const hCost = calculateHazardCost(matchedIssues, selectedVehicle);
-      const score = calculateRouteScore(r.travelTimeSeconds, hCost, effectiveBeta);
-
-      evaluatedRoutes.push({
-        index: idx,
-        coords: r.coords,
-        distanceMeters: r.distanceMeters,
-        travelTimeSeconds: r.travelTimeSeconds,
-        trafficDelaySeconds: r.trafficDelaySeconds,
-        hazardCost: hCost,
-        routeScore: score,
-        issues: matchedIssues,
-      });
     }
 
-    const choice =
-      evaluatedRoutes.length > 0
-        ? chooseBestRoute(evaluatedRoutes)
-        : null;
+    // Impact figures for every issue shown, so the panel can say what each one is costing people.
+    const shownIds = [...new Set(plan.routes.flatMap((r) => r.issues.map((i) => i.id)))];
+    let impact = new Map<string, { tripsRerouted: number; minutesAdded: number; tripsPassed: number }>();
+    try {
+      impact = await getCommuterImpact(shownIds);
+    } catch {
+      // impact is optional
+    }
 
     return NextResponse.json({
-      routes: evaluatedRoutes.map((er) => ({
-        coords: er.coords,
-        distance: er.distanceMeters,
-        duration: er.travelTimeSeconds,
-        delay: er.trafficDelaySeconds,
-        hazardCost: er.hazardCost,
-        routeScore: er.routeScore,
-        hazardsCount: er.issues.length,
-        // Segment-matched confirmed issues on this route, for the panel to explain the choice.
-        issues: er.issues.map((i) => ({
+      routes: plan.routes.map((r) => ({
+        coords: r.coords,
+        distance: r.distanceMeters,
+        duration: r.travelTimeSeconds,
+        delay: r.trafficDelaySeconds,
+        hazardCost: r.hazardCost,
+        routeScore: r.score,
+        hazardsCount: r.issues.filter((i) => i.serious).length,
+        avoidedIds: r.avoidedIds,
+        // Every confirmed issue on the route, low priority included, most severe first.
+        issues: r.issues.map((i) => ({
           id: i.id,
           category: i.category,
-          band: i.priorityBand,
+          band: i.band,
+          priority: Math.round(i.priority),
           blockedShare: i.blockedShare,
           lat: i.lat,
           lng: i.lng,
+          title: i.title,
+          impact: i.impact,
+          serious: i.serious,
+          closure: i.closure,
+          unavoidable: i.unavoidable,
+          commuterImpact7d: impact.get(i.id) ?? null,
         })),
         summary: {
-          lengthInMeters: er.distanceMeters,
-          travelTimeInSeconds: er.travelTimeSeconds,
-          trafficDelayInSeconds: er.trafficDelaySeconds,
+          lengthInMeters: r.distanceMeters,
+          travelTimeInSeconds: r.travelTimeSeconds,
+          trafficDelayInSeconds: r.trafficDelaySeconds,
         },
       })),
-      selectedRouteIndex: choice?.bestRouteIndex ?? null,
-      explanation: choice?.explanation ?? (result.disabled ? "Routing is unavailable because its provider is not configured." : "No route was returned by the provider."),
+      selectedRouteIndex: plan.recommendedIndex >= 0 ? plan.recommendedIndex : null,
+      fastestRouteIndex: plan.fastestIndex >= 0 ? plan.fastestIndex : null,
+      explanation: plan.explanation,
+      closuresAvoided: plan.closuresAvoided,
+      detourSecondsPerSeriousHazard: plan.detourSecondsPerSeriousHazard,
+      context: plan.context,
+      routerCalls: plan.routerCalls,
       vehicle: selectedVehicle,
       beta: effectiveBeta,
-      closuresAvoided,
-      disabled: result.disabled ?? false,
-      fallbackNote: result.fallbackNote ?? null,
-      cached: result.cached,
-      _synthetic: result._synthetic ?? false,
+      disabled: plan.disabled,
+      fallbackNote: plan.fallbackNote,
+      _synthetic: plan.synthetic,
     });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to calculate route";
+    const message = error instanceof Error ? error.message : "Failed to calculate route";
     const status = message.includes("outside India") ? 400 : 500;
     return NextResponse.json({ error: message }, { status });
   }

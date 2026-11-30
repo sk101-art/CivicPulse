@@ -28,10 +28,13 @@ import { upsertSeedReport } from "../prisma/seed-evidence";
 import { resolveDbTarget, createPool, createPrisma, assertDbTarget, describeTarget } from "./lib/db-target";
 import {
   SCENARIOS,
+  ANCHORED_SCENARIOS,
+  type Scenario,
   PRIORITY_FOR_BAND,
   AGENCY_FOR_CATEGORY,
   ROAD_RANK,
   pickSegments,
+  haversineM,
   type CandidateSegment,
 } from "./lib/highway-demo";
 
@@ -69,7 +72,7 @@ async function main() {
 
     // ---- Retire --------------------------------------------------------------------------------
     if (retire) {
-      const ids = SCENARIOS.map((s) => issueId(s.n));
+      const ids = [...SCENARIOS, ...ANCHORED_SCENARIOS].map((s) => issueId(s.n));
       const live = await prisma.issue.findMany({
         where: { id: { in: ids }, isSeed: true, status: { not: Status.REJECTED } },
         select: { id: true, status: true },
@@ -140,16 +143,63 @@ async function main() {
       );
     }
     const picks = pickSegments(rows, SCENARIOS.length);
-    const plan = SCENARIOS.slice(0, picks.length).map((s, i) => ({ s, seg: picks[i] }));
+    type Placement = { s: Scenario; seg: CandidateSegment; wardId: string; wardName: string };
+    const plan: Placement[] = SCENARIOS.slice(0, picks.length).map((s, i) => ({
+      s,
+      seg: picks[i],
+      wardId: ward.id,
+      wardName: ward.name,
+    }));
+
+    // Landmark issues: snapped to the nearest major road to their anchor, exactly on the line.
+    const skipped: string[] = [];
+    for (const a of ANCHORED_SCENARIOS) {
+      const taken = plan.map((p) => p.seg);
+      const { rows: near } = await pool.query<CandidateSegment & { dist: number }>(
+        `WITH p AS (SELECT ST_SetSRID(ST_MakePoint($2, $1), 4326) AS g)
+         SELECT s.id, s.name, s."roadClass",
+                ST_Y(ST_ClosestPoint(s.geom::geometry, p.g)) AS lat,
+                ST_X(ST_ClosestPoint(s.geom::geometry, p.g)) AS lng,
+                ST_Distance(s.geom, p.g::geography) AS dist
+           FROM "RoadSegment" s, p
+          WHERE s.geom IS NOT NULL
+            AND s."roadClass" = ANY($3)
+            AND ST_DWithin(s.geom, p.g::geography, $4)
+          ORDER BY array_position($3::text[], s."roadClass"), dist
+          LIMIT 30`,
+        [a.anchor.lat, a.anchor.lng, [...a.roadClasses], a.radiusM]
+      );
+      const gap = a.minGapM ?? 0;
+      const seg = near.find(
+        (c) => !taken.some((t) => t.id === c.id) && taken.every((t) => haversineM(t.lat, t.lng, c.lat, c.lng) >= gap)
+      );
+      const { rows: wardRows } = await pool.query<{ id: string; name: string }>(
+        `SELECT w.id, w.name FROM "Ward" w
+          WHERE w.geom IS NOT NULL AND w."isLegacy" = false
+            AND ST_Covers(w.geom, ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography)
+          ORDER BY w."isOperationalArea" DESC LIMIT 1`,
+        [a.anchor.lat, a.anchor.lng]
+      );
+      const anchorWard = wardRows[0] ?? { id: ward.id, name: ward.name };
+      if (!seg) {
+        skipped.push(
+          `  CP-${a.n} skipped: no ${a.roadClasses.join("/")} road within ${a.radiusM} m of ${a.anchor.label}. ` +
+            `Import that ward's roads first: npm run roads:import-ward -- --ward-id=${anchorWard.id} --apply`
+        );
+        continue;
+      }
+      plan.push({ s: a, seg, wardId: anchorWard.id, wardName: anchorWard.name });
+    }
     console.log(`\n${rows.length} candidate road segments; placing ${plan.length} demo issues:`);
-    for (const { s, seg } of plan) {
+    for (const { s, seg, wardName } of plan) {
       console.log(
         `  CP-${s.n}  ${s.band.padEnd(8)} ${s.blocked.padEnd(7)} ${s.category.padEnd(13)} ` +
-          `${seg.roadClass.padEnd(9)} ${seg.name ?? "(unnamed road)"}  @ ${seg.lat.toFixed(5)},${seg.lng.toFixed(5)}`
+          `${seg.roadClass.padEnd(9)} ${seg.name ?? "(unnamed road)"}, ${wardName}  @ ${seg.lat.toFixed(5)},${seg.lng.toFixed(5)}`
       );
     }
-    if (plan.length < SCENARIOS.length) {
-      console.log(`  (only ${plan.length} well-spaced segments found; the rest of the scenario is skipped)`);
+    for (const line of skipped) console.log(line);
+    if (picks.length < SCENARIOS.length) {
+      console.log(`  (only ${picks.length} well-spaced segments found; the rest of the scenario is skipped)`);
     }
 
     if (!apply) {
@@ -186,7 +236,7 @@ async function main() {
     const now = Date.now();
     const hour = 3600 * 1000;
 
-    for (const { s, seg } of plan) {
+    for (const { s, seg, wardId, wardName } of plan) {
       const id = issueId(s.n);
       const createdAt = new Date(now - s.hoursAgo * hour);
       const agency = agencyByCode.get(AGENCY_FOR_CATEGORY[s.category] ?? "");
@@ -195,7 +245,8 @@ async function main() {
           ? new Date(now + s.slaHoursLeft * hour)
           : new Date(createdAt.getTime() + (agency?.slaHours ?? 72) * hour);
       const road = seg.name ?? "unnamed road";
-      const address = `${road}, ${ward.name} (Demo)`;
+      const landmark = "anchor" in s ? ` near ${(s as (typeof ANCHORED_SCENARIOS)[number]).anchor.label.split(",")[0]}` : "";
+      const address = `${road}${landmark}, ${wardName} (Demo)`;
 
       const existing = await prisma.issue.findUnique({ where: { id }, select: { status: true } });
       const common = {
@@ -203,7 +254,7 @@ async function main() {
         lat: seg.lat,
         lng: seg.lng,
         address,
-        wardId: ward.id,
+        wardId,
         segmentId: seg.id,
         agencyId: agency?.id ?? null,
         blockedShare: s.blocked,
@@ -284,6 +335,12 @@ async function main() {
       `\nDone. Open Safe Route and route across ${ward.name}: CP-${SCENARIOS[0].n} and CP-${SCENARIOS[1].n} are full closures ` +
         `the router must avoid. Then open Route Optimizer → Plan Multi-Crew to split the rest by skill.`
     );
+    if (plan.some((p) => p.s.n === ANCHORED_SCENARIOS[0].n)) {
+      console.log(
+        `Landmark test: route along the Outer Ring Road past New Horizon College (e.g. Marathahalli bridge → ` +
+          `Bellandur). At "Fastest" the route goes through CP-${ANCHORED_SCENARIOS[0].n}; at "Balanced" or safer it detours.`
+      );
+    }
   } finally {
     await prisma.$disconnect();
     await pool.end();

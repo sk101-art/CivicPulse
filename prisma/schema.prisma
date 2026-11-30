@@ -274,6 +274,7 @@ model Issue {
   trafficProfiles      PlaceTrafficProfile[]
   auditTasks           AuditTask[]
   escalations          Escalation[]
+  impactDaily          HazardImpactDaily[]
   segment              RoadSegment?                        @relation(fields: [segmentId], references: [id])
   agency               Agency?                             @relation(fields: [agencyId], references: [id])
 }
@@ -739,4 +740,20 @@ model StorageUsageSnapshot {
   recordedAt DateTime @default(now())
 
   @@index([bucket, recordedAt])
+}
+
+/// Commuter impact of a hazard per IST day: trips the safe-route planner sent around it, minutes
+/// that added, and trips that still had to pass it. Aggregates only: no user or trip data.
+model HazardImpactDaily {
+  id            String   @id @default(cuid())
+  issueId       String
+  day           DateTime @db.Date
+  tripsRerouted Int      @default(0)
+  secondsAdded  Int      @default(0)
+  tripsPassed   Int      @default(0)
+  updatedAt     DateTime @updatedAt
+  issue         Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, day])
+  @@index([day])
 }
