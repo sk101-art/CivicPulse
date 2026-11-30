@@ -1,16 +1,21 @@
 import React from "react";
-import { Polyline, Circle, FeatureGroup, Marker, Popup } from "react-leaflet";
-import { sourceIcon, destIcon, HAZARD_RADIUS_METERS } from "./utils";
+import { Polyline, CircleMarker, Marker, Popup, Tooltip } from "react-leaflet";
+import { sourceIcon, destIcon } from "./utils";
 import { RouteOption } from "./types";
+import { routeColor, RouteHazard } from "./RoutePanel";
 
 export interface RouteLayerProps {
   source: [number, number] | null;
   destination: [number, number] | null;
   allRoutes: RouteOption[];
   selectedRouteIndex: number;
-  hazards: Array<{ id: string; latitude: number; longitude: number }>;
+  hazards: RouteHazard[];
   pulse?: number;
   onSelectRoute?: (index: number) => void;
+}
+
+function humanCategory(c: string): string {
+  return c.replace(/_/g, " ").toLowerCase().replace(/^\w/, (x) => x.toUpperCase());
 }
 
 export function RouteLayer({
@@ -22,95 +27,79 @@ export function RouteLayer({
   pulse = 0,
   onSelectRoute,
 }: RouteLayerProps) {
-  const pulseFactor = (Math.sin(pulse * 0.1) + 1) / 2;
+  const pulseFactor = (Math.sin(pulse * 0.25) + 1) / 2;
+
+  // Draw alternatives first so the selected route sits on top.
+  const order = allRoutes
+    .map((_, i) => i)
+    .sort((a, b) => (a === selectedRouteIndex ? 1 : b === selectedRouteIndex ? -1 : 0));
 
   return (
     <>
-      {/* Route Polylines */}
-      {allRoutes.map((route, idx) => {
+      {order.map((idx) => {
+        const route = allRoutes[idx];
         const isSelected = idx === selectedRouteIndex;
-        const hasHazard = isSelected && hazards.length > 0;
-
+        const color = routeColor(idx);
         return (
           <React.Fragment key={`route-group-${idx}`}>
-            {hasHazard && (
+            {isSelected && (
+              // White casing so the selected line reads clearly over busy tiles.
               <Polyline
                 positions={route.coords}
-                pathOptions={{
-                  color: "rgba(255,46,99,0.25)",
-                  weight: 14,
-                  opacity: 1,
-                }}
+                pathOptions={{ color: "#FFFFFF", weight: 10, opacity: 0.9 }}
+                interactive={false}
               />
             )}
             <Polyline
               positions={route.coords}
-              eventHandlers={{
-                click: () => onSelectRoute?.(idx),
-              }}
+              eventHandlers={{ click: () => onSelectRoute?.(idx) }}
               pathOptions={{
-                color: hasHazard
-                  ? "#FF2E63"
-                  : isSelected
-                  ? "var(--accent-cyan, #00D4FF)"
-                  : idx === 1
-                  ? "var(--accent-magenta, #FF2E63)"
-                  : "var(--text-muted, #71717A)",
-                weight: isSelected ? 5 : 3,
-                opacity: isSelected ? 1 : 0.5,
-                dashArray: hasHazard ? "10, 6" : isSelected ? undefined : "8, 12",
+                color,
+                weight: isSelected ? 6 : 4,
+                opacity: isSelected ? 1 : 0.55,
+                dashArray: isSelected ? undefined : "8, 10",
               }}
-            />
+            >
+              <Tooltip sticky>Route {String.fromCharCode(65 + idx)}</Tooltip>
+            </Polyline>
           </React.Fragment>
         );
       })}
 
-      {/* Hazard Zone Circles */}
       {hazards.map((h) => {
-        if (h.latitude == null || h.longitude == null || isNaN(h.latitude) || isNaN(h.longitude)) {
-          return null;
-        }
+        if (!Number.isFinite(h.latitude) || !Number.isFinite(h.longitude)) return null;
+        const closed = h.blockedShare === "full";
+        const ink = closed ? "#8A3324" : "#B76F60";
         return (
-          <FeatureGroup key={`hz-group-${h.id}`}>
-            <Circle
-              key={`hz-pulse-${h.id}`}
+          <React.Fragment key={`hz-${h.id}`}>
+            <CircleMarker
               center={[h.latitude, h.longitude]}
-              radius={HAZARD_RADIUS_METERS * (1 + 0.18 * pulseFactor)}
-              pathOptions={{
-                fillColor: "var(--accent-magenta, #FF2E63)",
-                fillOpacity: 0.06,
-                color: "var(--accent-magenta, #FF2E63)",
-                weight: 1,
-                dashArray: "4, 10",
-                opacity: 0.55,
-              }}
+              radius={14 + 6 * pulseFactor}
+              interactive={false}
+              pathOptions={{ color: ink, weight: 1.5, opacity: 0.5 * (1 - pulseFactor) + 0.15, fillOpacity: 0.08, fillColor: ink }}
             />
-            <Circle
-              key={`hz-${h.id}`}
+            <CircleMarker
               center={[h.latitude, h.longitude]}
-              radius={HAZARD_RADIUS_METERS}
-              pathOptions={{
-                fillColor: "var(--accent-magenta, #FF2E63)",
-                fillOpacity: 0.12,
-                color: "var(--accent-magenta, #FF2E63)",
-                weight: 2,
-                opacity: 0.85,
-              }}
-            />
-          </FeatureGroup>
+              radius={8}
+              pathOptions={{ color: "#FFFFFF", weight: 2, fillColor: ink, fillOpacity: 1 }}
+            >
+              <Tooltip direction="top" offset={[0, -6]}>
+                {closed ? "Road closed — " : ""}
+                {h.title || humanCategory(h.category)}
+                {h.band ? ` (${humanCategory(h.band)})` : ""}
+              </Tooltip>
+            </CircleMarker>
+          </React.Fragment>
         );
       })}
 
-      {/* Source Marker */}
       {source && (
         <Marker position={source} icon={sourceIcon()}>
           <Popup>
-            <b>Source</b>
+            <b>Start</b>
           </Popup>
         </Marker>
       )}
-
-      {/* Destination Marker */}
       {destination && (
         <Marker position={destination} icon={destIcon()}>
           <Popup>

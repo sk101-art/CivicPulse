@@ -20,7 +20,8 @@ import {
   Check,
   Settings,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Route,
 } from 'lucide-react';
 import { CivicLogo, CivicEmblem } from '@/components/ui/CivicLogo';
 import { CivicHallArt } from '@/components/ui/CivicHallArt';
@@ -31,6 +32,7 @@ interface SidebarLink {
   href: string;
   icon: string;
   label: string;
+  mobile?: boolean;
 }
 
 interface AppSidebarProps {
@@ -52,6 +54,7 @@ const iconComponents: Record<string, React.ComponentType<{ className?: string }>
   TrendingUp: Home,
   ShieldCheck,
   Settings,
+  Route,
 };
 
 export function AppSidebar({ role, links, userName, userSubtitle }: AppSidebarProps) {

@@ -24,11 +24,15 @@ export default async function CitizenLayout({ children }: { children: React.Reac
     href: string;
     icon: string;
     label: string;
+    /** false keeps a link off the five-slot phone bar (it stays in the desktop sidebar). */
+    mobile?: boolean;
   }> = [
     { href: '/citizen/dashboard', icon: 'Home', label: 'Home' },
-    { href: '/citizen/intelligence', icon: 'Compass', label: 'Ward Intelligence' },
+    // On a phone the route planner is more useful than ward analytics; both stay on desktop.
+    { href: '/citizen/intelligence', icon: 'Compass', label: 'Ward Intelligence', mobile: false },
     { href: '/citizen/report', icon: 'FileText', label: 'Report an Issue' },
     { href: '/citizen/map', icon: 'Map', label: 'Map View' },
+    { href: '/citizen/route', icon: 'Route', label: 'Safe Route' },
     { href: '/citizen/audit', icon: 'CheckCircle2', label: 'Repair Verification' },
     { href: '/citizen/profile', icon: 'User', label: 'Profile' },
     { href: '/citizen/settings', icon: 'Settings', label: 'Settings' },

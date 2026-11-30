@@ -77,6 +77,16 @@ export function pointToPolyDist(
   return min;
 }
 
+/** A confirmed issue the server matched onto a route's road segments. */
+export interface RouteIssue {
+  id: string;
+  category: string;
+  band?: string;
+  blockedShare?: string;
+  lat: number;
+  lng: number;
+}
+
 export interface RouteFetchResult {
   routes: Array<{
     coords: [number, number][];
@@ -85,10 +95,29 @@ export interface RouteFetchResult {
     hazardCost?: number;
     routeScore?: number;
     hazardsCount?: number;
+    issues?: RouteIssue[];
   }>;
   selectedRouteIndex?: number;
   explanation?: string;
   disabled?: boolean;
+  /** Full closures the router was told to avoid outright. */
+  closuresAvoided?: number;
+  /** Set when the provider was unavailable and the result is approximate. */
+  fallbackNote?: string | null;
+  synthetic?: boolean;
+  /** Human-readable reason when no route could be computed. */
+  error?: string;
+}
+
+function routeErrorMessage(status: number, body: unknown): string {
+  const msg =
+    body && typeof body === "object" && "error" in body && typeof (body as { error: unknown }).error === "string"
+      ? (body as { error: string }).error
+      : null;
+  if (status === 401) return "Please sign in again to plan a route.";
+  if (status === 429) return "Routing is busy right now (daily limit reached). Try again later.";
+  if (status === 400) return msg ?? "Those points can't be routed. Pick places on a road inside India.";
+  return msg ?? "Route computation failed. Please try again.";
 }
 
 export async function fetchAllRoutes(
@@ -102,24 +131,29 @@ export async function fetchAllRoutes(
   const destination = waypoints[waypoints.length - 1];
   const viaWaypoints = waypoints.slice(1, -1);
 
-  const res = await fetch("/api/routes/safe", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      origin: { latitude: origin[0], longitude: origin[1] },
-      destination: { latitude: destination[0], longitude: destination[1] },
-      waypoints: viaWaypoints.map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
-      vehicle: options.vehicle || "motorcycle",
-      beta: options.beta ?? 0.15,
-      maxAlternatives:
-        alternatives === false ? 0 : typeof alternatives === "number" ? alternatives : 2,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetch("/api/routes/safe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        origin: { latitude: origin[0], longitude: origin[1] },
+        destination: { latitude: destination[0], longitude: destination[1] },
+        waypoints: viaWaypoints.map(([lat, lon]) => ({ latitude: lat, longitude: lon })),
+        vehicle: options.vehicle || "motorcycle",
+        beta: options.beta ?? 0.15,
+        maxAlternatives:
+          alternatives === false ? 0 : typeof alternatives === "number" ? alternatives : 2,
+      }),
+    });
+  } catch {
+    return { routes: [], error: "You appear to be offline. Routing needs a connection." };
+  }
 
-  if (!res.ok) return { routes: [] };
+  const data: unknown = await res.json().catch(() => null);
+  if (!res.ok) return { routes: [], error: routeErrorMessage(res.status, data) };
 
-  const data: unknown = await res.json();
-  const parsed = data as {
+  const parsed = (data ?? {}) as {
     routes?: Array<{
       coords?: Array<[number, number]>;
       distance?: number;
@@ -127,13 +161,25 @@ export async function fetchAllRoutes(
       hazardCost?: number;
       routeScore?: number;
       hazardsCount?: number;
+      issues?: RouteIssue[];
     }>;
-    selectedRouteIndex?: number;
+    selectedRouteIndex?: number | null;
     explanation?: string;
     disabled?: boolean;
+    closuresAvoided?: number;
+    fallbackNote?: string | null;
+    _synthetic?: boolean;
   };
 
-  if (!parsed.routes?.length) return { routes: [], disabled: parsed.disabled };
+  if (!parsed.routes?.length) {
+    return {
+      routes: [],
+      disabled: parsed.disabled,
+      error: parsed.disabled
+        ? "Routing isn't configured on this server yet."
+        : "No road route was found between those points.",
+    };
+  }
 
   const validRoutes = parsed.routes
     .map((r) => {
@@ -151,6 +197,7 @@ export async function fetchAllRoutes(
         hazardCost: r.hazardCost,
         routeScore: r.routeScore,
         hazardsCount: r.hazardsCount,
+        issues: Array.isArray(r.issues) ? r.issues : [],
       };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
@@ -160,6 +207,9 @@ export async function fetchAllRoutes(
     selectedRouteIndex: parsed.selectedRouteIndex ?? 0,
     explanation: parsed.explanation,
     disabled: parsed.disabled,
+    closuresAvoided: parsed.closuresAvoided ?? 0,
+    fallbackNote: parsed.fallbackNote ?? null,
+    synthetic: parsed._synthetic ?? false,
   };
 }
 
