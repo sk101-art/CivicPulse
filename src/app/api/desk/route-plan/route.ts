@@ -16,6 +16,9 @@ import {
   type PlanStopInput,
 } from "@/lib/routing/fieldPlan";
 import { isSkillMismatch } from "@/lib/desk/skills";
+import { planMultiCrew } from "@/lib/routing/multiCrew";
+import { estimateStopMaterials, sumCrewMaterials } from "../../../../../config/materials";
+import { evaluateWorkWindow } from "../../../../../config/workWindows";
 
 export const dynamic = "force-dynamic";
 
@@ -30,11 +33,14 @@ const planSchema = z.object({
   serviceMinutes: z.number().int().min(0).max(480).nullable().optional(),
   shiftHours: z.number().min(1).max(14).optional(),
   personnelId: z.string().min(1).optional(),
+  personnelIds: z.array(z.string().min(1)).max(10).optional(),
 });
 
 interface Stop extends PlanStopInput {
   address: string | null;
   status: string;
+  sizeClass: string | null;
+  roadClass: string | null;
   assignedTo: { id: string; name: string; role: string } | null;
 }
 
@@ -76,6 +82,8 @@ export async function POST(req: Request) {
         lat: true,
         lng: true,
         address: true,
+        sizeClass: true,
+        segment: { select: { roadClass: true } },
         assignments: {
           where: { status: { in: [AssignmentStatus.PENDING, AssignmentStatus.IN_PROGRESS] } },
           orderBy: { createdAt: "desc" },
@@ -108,16 +116,56 @@ export async function POST(req: Request) {
         slaBreached: r.slaBreached,
         address: r.address,
         status: r.status,
+        sizeClass: r.sizeClass ?? null,
+        roadClass: r.segment?.roadClass ?? null,
         assignedTo: r.assignments[0]?.personnel ?? null,
       };
     });
+
+    const now = new Date();
+    const start: GeoPoint = { lat: body.start.lat, lng: body.start.lng };
+
+    if (body.personnelIds && body.personnelIds.length > 0) {
+      const crews = await prisma.personnel.findMany({
+        where: { id: { in: body.personnelIds }, active: true },
+        select: { id: true, name: true, role: true },
+      });
+      if (crews.length === 0) {
+        return apiError(404, "NOT_FOUND", "No active personnel found for multi-crew plan.");
+      }
+
+      const multiResult = planMultiCrew({
+        crews: crews.map((c) => ({
+          id: c.id,
+          name: c.name,
+          role: c.role,
+          start,
+          shiftMinutes: Math.round(shiftHours * 60),
+        })),
+        stops: stops.map((s) => ({
+          ...s,
+          serviceMinutesOverride: body.serviceMinutes ?? null,
+        })),
+        now,
+        returnToStart,
+      });
+
+      return NextResponse.json(
+        {
+          mode: "multi-crew",
+          departAt: now.toISOString(),
+          shiftHours,
+          start: body.start,
+          ...multiResult,
+        },
+        { status: 200, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
     const personnel = body.personnelId
       ? await prisma.personnel.findUnique({ where: { id: body.personnelId }, select: { id: true, name: true, role: true, active: true } })
       : null;
 
-    const now = new Date();
-    const start: GeoPoint = { lat: body.start.lat, lng: body.start.lng };
     const notes: string[] = [];
     let orderedBy: "TOMTOM_BEST_ORDER" | "STRAIGHT_LINE_HEURISTIC" | "MANUAL" = "MANUAL";
     let ordered: Stop[] = stops;
@@ -180,26 +228,40 @@ export async function POST(req: Request) {
         shiftHours,
         start: body.start,
         coords: road?.coords ?? routePoints.map((p) => [p.latitude, p.longitude]),
-        stops: schedule.stops.map((s) => ({
-          id: s.stop.id,
-          sequence: s.sequence,
-          lat: s.stop.lat,
-          lng: s.stop.lng,
-          category: s.stop.category,
-          band: s.stop.band,
-          status: s.stop.status,
-          address: s.stop.address,
-          slaDueAt: s.stop.slaDueAt?.toISOString() ?? null,
-          sla: s.sla,
-          legMeters: s.legMeters,
-          legSeconds: s.legSeconds,
-          arriveAt: s.arriveAt?.toISOString() ?? null,
-          leaveAt: s.leaveAt?.toISOString() ?? null,
-          serviceMinutes: s.serviceMinutes,
-          assignedTo: s.stop.assignedTo,
-          reassigns: Boolean(personnel && s.stop.assignedTo && s.stop.assignedTo.id !== personnel.id),
-          skillMismatch: personnel ? isSkillMismatch(personnel.role, s.stop.category) : false,
-        })),
+        stops: schedule.stops.map((s) => {
+          const ww = s.arriveAt
+            ? evaluateWorkWindow({
+                roadClass: s.stop.roadClass,
+                plannedStartUtc: s.arriveAt,
+                durationMinutes: s.serviceMinutes,
+                shiftEndUtc: new Date(now.getTime() + shiftHours * 3600_000),
+              })
+            : null;
+          return {
+            id: s.stop.id,
+            sequence: s.sequence,
+            lat: s.stop.lat,
+            lng: s.stop.lng,
+            category: s.stop.category,
+            band: s.stop.band,
+            status: s.stop.status,
+            address: s.stop.address,
+            slaDueAt: s.stop.slaDueAt?.toISOString() ?? null,
+            sla: s.sla,
+            legMeters: s.legMeters,
+            legSeconds: s.legSeconds,
+            arriveAt: s.arriveAt?.toISOString() ?? null,
+            leaveAt: s.leaveAt?.toISOString() ?? null,
+            serviceMinutes: s.serviceMinutes,
+            assignedTo: s.stop.assignedTo,
+            reassigns: Boolean(personnel && s.stop.assignedTo && s.stop.assignedTo.id !== personnel.id),
+            skillMismatch: personnel ? isSkillMismatch(personnel.role, s.stop.category) : false,
+            materials: estimateStopMaterials(s.stop.category, s.stop.sizeClass),
+            workWindowFlagged: ww?.flagged ?? false,
+            workWindowReason: ww?.reason ?? null,
+          };
+        }),
+        materialsTotals: sumCrewMaterials(ordered),
         totals: {
           driveMeters: schedule.driveMeters,
           driveSeconds: schedule.driveSeconds,

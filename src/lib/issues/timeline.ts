@@ -1,6 +1,7 @@
 import { formatDateTimeIST } from "@/lib/time/ist";
 
-import { EvidenceRole, Status } from "@prisma/client";
+import { EscalationLevel, EvidenceRole, Status } from "@prisma/client";
+import { formatPublicEscalationLine } from "@/lib/escalation/policy";
 
 /** Marks the planned-visit sentence in a dispatch note, so the citizen timeline can show it. */
 export const PLANNED_VISIT_PREFIX = "Planned visit: ";
@@ -74,6 +75,13 @@ interface BuildInputIssue {
       createdAt: Date | string;
     }>;
   }>;
+  escalations?: Array<{
+    id: string;
+    level: EscalationLevel | string;
+    triggeredAt: Date | string;
+    acknowledgedAt?: Date | string | null;
+    contact?: { title?: string | null } | null;
+  }>;
 }
 
 export function buildIssueTimelineAndDetails(
@@ -113,6 +121,7 @@ export function buildIssueTimelineAndDetails(
     const at = note ? note.indexOf(PLANNED_VISIT_PREFIX) : -1;
     return at >= 0 && note ? note.slice(at).replace(/\s*\(estimate[^)]*\)\.?$/, "").trim() : null;
   })();
+  const crewArrivedAction = latestAction(["CREW_ARRIVED"]);
   const startWorkAction = findAction(["START_WORK"], "IN_PROGRESS");
   const claimAction = findAction(["CLAIM_FIX"], "CLAIMED_FIXED");
   const verifyAction = findAction(["VERIFY_FIX", "AUDIT_VERIFIED"], "VERIFIED_FIXED");
@@ -182,8 +191,12 @@ export function buildIssueTimelineAndDetails(
       ? `Contractor: ${issue.contractorName}`
       : "Repair claimed with signed on-site photo"
     : isInProgress
-      ? "Field team work underway"
-      : "Awaiting field dispatch & repair photo";
+      ? startWorkAction
+        ? `Work started ${formatDateTimeIST(startWorkAction.createdAt)}${crewArrivedAction ? ` · Crew arrived ${formatDateTimeIST(crewArrivedAction.createdAt)}` : ""}`
+        : "Field team work underway"
+      : crewArrivedAction
+        ? `Crew arrived ${formatDateTimeIST(crewArrivedAction.createdAt)}`
+        : "Awaiting field dispatch & repair photo";
 
   let verificationStep: TimelineStepItem;
   if (issue.status === "VERIFIED_FIXED") {
@@ -244,6 +257,18 @@ export function buildIssueTimelineAndDetails(
       subtitle: repairSubtitle,
       status: repairStepStatus,
     },
+    ...(issue.escalations ?? []).map((esc) => ({
+      title: formatPublicEscalationLine({
+        level: esc.level as EscalationLevel,
+        title: esc.contact?.title ?? null,
+        triggeredAt: esc.triggeredAt,
+      }),
+      timestamp: formatDateTimeIST(esc.triggeredAt),
+      subtitle: esc.acknowledgedAt
+        ? "Acknowledged by operations desk"
+        : "SLA escalation triggered",
+      status: "completed" as const,
+    })),
     verificationStep,
   ];
 

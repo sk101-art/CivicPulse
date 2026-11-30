@@ -34,6 +34,7 @@ import { formatDateTimeIST, formatTimeIST } from '@/lib/time/ist';
 import { formatDisplayId } from '@/lib/issues/displayId';
 import { qualifiedCategories, isSkillMismatch } from '@/lib/desk/skills';
 import { DEFAULT_SERVICE_MINUTES } from '@/lib/routing/fieldPlan';
+import { MultiCrewPanel } from '@/components/desk/MultiCrewPanel';
 
 const MapContainer = dynamic(() => import('react-leaflet').then((mod) => mod.MapContainer), { ssr: false });
 const Marker = dynamic(() => import('react-leaflet').then((mod) => mod.Marker), { ssr: false });
@@ -260,6 +261,7 @@ export function RouteOptimizerView({ initialReports }: { initialReports: IssueIt
 
   // History
   const [showHistory, setShowHistory] = useState(false);
+  const [multiCrewMode, setMultiCrewMode] = useState(false);
   const [history, setHistory] = useState<SavedDispatchRoute[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
@@ -549,20 +551,51 @@ export function RouteOptimizerView({ initialReports }: { initialReports: IssueIt
             <h2 className="text-lg font-display font-bold text-[#293732]">{showHistory ? 'Dispatch history' : 'Plan a field route'}</h2>
             <p className="text-[11px] text-[#65736B]">{showHistory ? 'Routes already sent to crews.' : `Confirmed work orders in ${scopeName}.`}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              const next = !showHistory;
-              setShowHistory(next);
-              if (next) void fetchHistory();
-            }}
-            data-testid="toggle-dispatch-history-btn"
-            className="px-2.5 py-1.5 rounded-xl bg-white border border-[#DDDCD3] text-xs font-semibold text-[#355858] hover:bg-[#E9ECE6] flex items-center gap-1.5 cursor-pointer"
-          >
-            <History className="w-3.5 h-3.5" />
-            {showHistory ? 'Back to planner' : 'History'}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMultiCrewMode((m) => !m);
+                setShowHistory(false);
+              }}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
+                multiCrewMode
+                  ? 'bg-[#355858] text-white border-[#355858]'
+                  : 'bg-white text-[#355858] border-[#DDDCD3] hover:bg-[#E9ECE6]'
+              }`}
+            >
+              {multiCrewMode ? 'Single crew' : 'Multi-crew'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showHistory;
+                setShowHistory(next);
+                if (next) {
+                  setMultiCrewMode(false);
+                  void fetchHistory();
+                }
+              }}
+              data-testid="toggle-dispatch-history-btn"
+              className="px-2.5 py-1.5 rounded-xl bg-white border border-[#DDDCD3] text-xs font-semibold text-[#355858] hover:bg-[#E9ECE6] flex items-center gap-1.5 cursor-pointer"
+            >
+              <History className="w-3.5 h-3.5" />
+              {showHistory ? 'Back to planner' : 'History'}
+            </button>
+          </div>
         </div>
+        {multiCrewMode && !showHistory && (
+          <MultiCrewPanel
+            personnels={personnels}
+            selectedStopIds={selectedIds}
+            start={startLocation ?? { lat: 12.9716, lng: 77.5946, label: 'Bengaluru Centre' }}
+            shiftHours={shiftHours}
+            onDispatched={() => {
+              void fetchHistory();
+              notifyIssueUpdated();
+            }}
+          />
+        )}
 
         {showHistory ? (
           <div className="p-4 space-y-2 text-xs">

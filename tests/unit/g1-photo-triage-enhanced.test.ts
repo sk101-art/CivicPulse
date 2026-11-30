@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { prisma } from "@/lib/db/prisma";
 import { Category, EvidenceRole, Status, Band } from "@prisma/client";
 import { processG1Triage, processG1Job } from "@/lib/ai/triage";
@@ -6,8 +6,16 @@ import { assessIssueWithMeta, NOT_ASSESSED_ENGINE } from "@/lib/ai/analyst";
 import { RULES_ENGINE } from "@/lib/ai/engineName";
 import { LlmAdapter, LlmGenerateResult } from "@/lib/external/llm/types";
 import { formatDateTimeIST } from "@/lib/time/ist";
+import { setMockCallCountForTesting, resetDailyQuotaForTesting } from "@/lib/ai/quota";
 
 describe("G1 Photo Triage enhancements: unknown mismatch, scene detection, warning chips, run time, and rules fallback", () => {
+  beforeEach(() => {
+    setMockCallCountForTesting(0);
+  });
+
+  afterEach(() => {
+    resetDailyQuotaForTesting();
+  });
   const createdIssueIds: string[] = [];
   const createdReportIds: string[] = [];
   const createdJobIds: string[] = [];

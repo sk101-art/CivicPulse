@@ -32,6 +32,8 @@ export interface EnrichedPersonnel {
   role: string;
   contact: string;
   active: boolean;
+  userId: string | null;
+  userEmail: string | null;
   dutyStatus: DerivedDutyStatus;
   createdAt: string;
   updatedAt: string;
@@ -54,6 +56,8 @@ export function enrichPersonnelRecord(p: {
   role: string;
   contact: string;
   active: boolean;
+  userId?: string | null;
+  user?: { email: string } | null;
   createdAt: Date;
   updatedAt: Date;
   assignments: Array<{
@@ -130,6 +134,8 @@ export function enrichPersonnelRecord(p: {
     role: p.role,
     contact: p.contact,
     active: p.active,
+    userId: p.userId ?? null,
+    userEmail: p.user?.email ?? null,
     dutyStatus,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
@@ -169,6 +175,7 @@ export async function listEnrichedPersonnels(
         : {}),
     },
     include: {
+      user: { select: { email: true } },
       assignments: {
         orderBy: { createdAt: 'desc' },
         include: {

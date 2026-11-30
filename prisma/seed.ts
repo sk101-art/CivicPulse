@@ -524,6 +524,50 @@ async function main() {
     note: 'Recurrent pothole at prior utility trench location',
   });
 
+  // Seed placeholder escalation contacts (isSeed: true) for demo wards
+  const demoContacts = [
+    {
+      id: 'seed-esc-l1',
+      level: 'L1' as const,
+      title: 'Ward engineer',
+      name: 'Demo Ward Engineer',
+      email: 'ward-engineer.demo@civicpulse.local',
+      zone: 'Mahadevapura',
+    },
+    {
+      id: 'seed-esc-l2',
+      level: 'L2' as const,
+      title: 'Zonal officer',
+      name: 'Demo Zonal Officer',
+      email: 'zonal-officer.demo@civicpulse.local',
+      zone: 'Mahadevapura',
+    },
+    {
+      id: 'seed-esc-l3',
+      level: 'L3' as const,
+      title: 'Corporator',
+      name: 'Demo Corporator',
+      email: 'corporator.demo@civicpulse.local',
+      zone: 'Mahadevapura',
+    },
+  ];
+  for (const c of demoContacts) {
+    await prisma.escalationContact.upsert({
+      where: { id: c.id },
+      update: { title: c.title, name: c.name, email: c.email, zone: c.zone, isSeed: true, active: true },
+      create: {
+        id: c.id,
+        level: c.level,
+        title: c.title,
+        name: c.name,
+        email: c.email,
+        zone: c.zone,
+        active: true,
+        isSeed: true,
+      },
+    });
+  }
+
   console.log('[Seed] Database seed completed successfully!');
   console.log(`  - Agencies seeded: ${AGENCIES.length}`);
   console.log(`  - Desk users seeded: 2 (desk-a@civicpulse.local, desk-b@civicpulse.local)`);

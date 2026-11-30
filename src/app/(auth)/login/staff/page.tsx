@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { signIn } from 'next-auth/react';
+import { signIn, getSession } from 'next-auth/react';
 import { 
   Building2, 
   Mail, 
@@ -59,8 +59,15 @@ export default function MunicipalStaffLoginPage() {
         return;
       }
 
-      // Successful Municipal Staff Login -> redirect to operations desk
-      router.push('/desk');
+      // Successful Municipal Staff / Field Crew Login -> route by role & password state
+      const session = await getSession();
+      if (session?.user?.mustChangePassword) {
+        router.push('/account/security');
+      } else if (session?.user?.role === 'FIELD') {
+        router.push('/crew');
+      } else {
+        router.push('/desk');
+      }
     } catch (err: unknown) {
       console.error('Municipal staff login error:', err);
       setError('An unexpected error occurred during authorization. Please try again.');

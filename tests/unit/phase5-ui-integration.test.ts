@@ -1,10 +1,18 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { computeMultiFactorRepairWindows } from "@/lib/traffic/repairWindow";
 import { assessIssue, generateWardBrief, askDeskAnalyst } from "@/lib/ai/analyst";
 import { computeDeterioration } from "@/lib/insights/deterioration";
 import { Category, DeteriorationRisk } from "@prisma/client";
+import { setMockCallCountForTesting, resetDailyQuotaForTesting } from "@/lib/ai/quota";
 
 describe("Phase 5: UI & Intelligence Integration", () => {
+  beforeEach(() => {
+    setMockCallCountForTesting(0);
+  });
+
+  afterEach(() => {
+    resetDailyQuotaForTesting();
+  });
   describe("Varied Repair Windows across Different Road Corridors", () => {
     it("produces distinct repair window scores and reasons for heavy arterial vs residential corridors", async () => {
       // Location A: Heavy arterial Outer Ring Road corridor (high delay, 6 lanes)

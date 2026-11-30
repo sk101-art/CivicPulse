@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { PRIVACY_CONSENT_VERSION } from "../../../../../config/privacy";
 
 /**
  * Public self-registration creates CITIZEN accounts only.
@@ -12,6 +13,7 @@ const registerSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
   email: z.string().trim().toLowerCase().email("A valid email is required").max(254),
   password: z.string().min(8, "Password must be at least 8 characters").max(200),
+  consentAccepted: z.boolean().optional(),
 });
 
 export async function POST(req: Request) {
@@ -28,7 +30,10 @@ export async function POST(req: Request) {
     return new NextResponse(message, { status: 400 });
   }
 
-  const { name, email, password } = parsed.data;
+  const { name, email, password, consentAccepted } = parsed.data;
+  if (consentAccepted === false) {
+    return new NextResponse("Privacy notice consent is required.", { status: 400 });
+  }
 
   try {
     const existingUser = await prisma.user.findFirst({
@@ -49,6 +54,8 @@ export async function POST(req: Request) {
           email,
           passwordHash,
           role: "CITIZEN",
+          consentVersion: PRIVACY_CONSENT_VERSION,
+          consentAcceptedAt: new Date(),
         },
       });
 

@@ -73,9 +73,25 @@ export default async function WardPublicPage({
             <ArrowLeft className="w-4 h-4" />
             Back to Claim Gap Dashboard
           </Link>
-          <span className="text-[11px] font-mono text-white/40 uppercase tracking-widest">
-            CivicPulse Ward Ledger
-          </span>
+          <div className="flex items-center gap-3">
+            <a
+              href={`/api/ward/${ward.id}/export`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-mono px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/25 transition-colors"
+            >
+              Export Ward Evidence
+            </a>
+            <Link
+              href="/accountability"
+              className="text-xs font-mono text-cyan-400 hover:text-cyan-300 underline"
+            >
+              Accountability Scorecard
+            </Link>
+            <span className="text-[11px] font-mono text-white/40 uppercase tracking-widest">
+              CivicPulse Ward Ledger
+            </span>
+          </div>
         </div>
 
         {/* Ward Header */}

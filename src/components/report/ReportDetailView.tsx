@@ -164,13 +164,27 @@ export function ReportDetailView({
           </div>
 
           {/* Right Badges: Status & Priority (Matching Reference) */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#EAF2F0] text-[#355858] border border-[#D0E2DF] shadow-sm">
               {statusLabel}
             </span>
             <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#FDF2F0] text-[#B76F60] border border-[#F5D6D0] shadow-sm">
               {priorityLabel}
             </span>
+            <a
+              href={`/api/issues/${id}/export`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1 rounded-full text-xs font-semibold bg-white text-[#293732] border border-[#DDDCD3] hover:bg-[#FAF9F5] transition-colors"
+            >
+              Export Evidence (Print / PDF)
+            </a>
+            <a
+              href={`/api/issues/${id}/export?format=rti`}
+              className="px-3 py-1 rounded-full text-xs font-semibold bg-[#355858] text-white hover:bg-[#293732] transition-colors"
+            >
+              RTI Draft (Sec 6(1))
+            </a>
           </div>
         </div>
 

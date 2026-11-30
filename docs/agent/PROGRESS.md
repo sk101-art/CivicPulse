@@ -1,10 +1,15 @@
 # Progress ledger
-Current task: T71 · Production Deploy Preparation (Awaiting User Execution)
+Current task: G06 · Escalation chain (G05 DONE)
 
 > Keys-later mode: see docs/plan/KEYS_LATER.md
 
 ## Blocked (needs Sujay)
 - User deployment of Vercel production instance and setting environment variables (STOP before T71 per instructions).
+- `[USER INPUT]` G06: Provide real L1/L2/L3 escalation contacts (Ward engineer, Zonal officer, Corporator — name, email, optional WhatsApp) for the pilot ward via `/desk/escalations`. Demo contacts (`isSeed: true`) are seeded in `prisma/seed.ts`.
+- `[USER INPUT]` G08: Review the RTI Act 2005 Section 6(1) application template in `src/lib/export/rti.ts`.
+- `[USER INPUT]` G09: Review the plain-English DPDP Act 2023 privacy policy page at `src/app/(public)/privacy/page.tsx` (`/privacy`).
+- `[USER INPUT]` G10: Have a native Kannada speaker review the drafted strings in `docs/agent/KANNADA_REVIEW.md` and `src/messages/kn.json` (`_needs_review: true`).
+- `[USER INPUT]` G11: Review/adjust the default material estimates per category and size band in `config/materials.ts`.
 
 ## Done
 
@@ -2751,3 +2756,303 @@ Current task: T71 · Production Deploy Preparation (Awaiting User Execution)
   ```
 - Feature rows ticked: Setup
 - Notes for the next task: Keys-later mode active. Proceed to master prompt in a new conversation starting at T00.
+
+# v3
+
+## Blocked (needs Sujay)
+- Human-only items from `PLAN_V3.md` Section 6 (not touched by agent).
+- Note: `DIRECT_DATABASE_URL` and `DIRECT_DATABASE_URL_TEST` share the same Supabase host (`share_host: yes`), isolated by `schema=public` vs `schema=test`.
+- `[USER INPUT]` (G01): Add `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` to `.env.local` and Vercel when ready; enable `pg_cron` and `pg_net` in Supabase, add Vault secrets (`civicpulse_app_url`, `civicpulse_job_secret`), and set up an uptime monitor on `/api/health` per `docs/agent/RUNBOOK_CRON.md`.
+- `[USER INPUT]` (G05): Run `npm run gen:vapid` and add `NEXT_PUBLIC_VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` (and optional `RESEND_API_KEY`) to `.env.local` and Vercel. WhatsApp production stays disabled (`WHATSAPP_ENABLED=false`) until Meta Business Verification.
+
+## Done
+
+### G00 · Sync and baseline · 2026-11-29
+- Changed: `docs/agent/PROGRESS.md`, `docs/agent/DECISIONS.md`, `docs/plan/PLAN_V3.md` (Section 2 correction)
+- Verified against docs/code: `PLAN_V3.md` Sections 1–4 & 6, `.agents/rules/civicpulse.md`, `.agents/rules/civicpulse-v3.md`, `KEYS_LATER.md`, `prisma/schema.prisma`, `package.json`, `src/lib/issues/timeline.ts`, `src/components/desk/IssueDrawer.tsx`
+- Environment & versions:
+  - Branch: `feat/v3-gaps` (`git merge-base --is-ancestor 2c7031e HEAD` exit 0; clean tree)
+  - Node `v24.14.0`, npm `11.9.0`
+  - `next` `16.2.4`, `prisma` `7.8.0`, `@prisma/client` `7.8.0`, `next-auth` `4.24.14`, `react-leaflet` `5.0.0`, `vitest` `3.2.7`, `@playwright/test` `1.60.0`
+- Database check:
+  - Default target (`schema=public`): `17 migrations found in prisma/migrations. Database schema is up to date!`
+  - Test target (`PRISMA_TARGET=test`, `schema=test`): `17 migrations found in prisma/migrations. Database schema is up to date!`
+  - `DIRECT_DATABASE_URL` vs `DIRECT_DATABASE_URL_TEST` share host: `yes` (`schemas: null vs test`, isolated via `schema=test`)
+- Baseline checks run:
+  ```
+  $ npm run lint
+  ✖ 61 problems (0 errors, 61 warnings)
+
+  $ npm run typecheck
+  tsc --noEmit (exit 0)
+
+  $ npm run build
+  next build --webpack -> Compiled successfully, 29/29 static pages, exit 0
+
+  $ npm test (vitest run --fileParallelism=false)
+  Test Files  1 failed | 107 passed (108)
+       Tests  3 failed | 594 passed (597)
+  3 baseline failures in tests/contract/seed-auth.test.ts:
+  - authenticates desk-a@civicpulse.local with AUTHORITY role (expected null not to be null)
+  - authenticates desk-b@civicpulse.local with AUTHORITY role (expected null not to be null)
+  - authenticates citizen@example.com with CITIZEN role (expected null not to be null)
+  ```
+- Section 2 verification: Corrected `RoadSegment` -> `Issue` for `warrantyUntil`, `contractorName`, `tenderId`, `liabilityClauseRef`; logged in `DECISIONS.md`.
+- Notes for the next task: Proceed to G01 (`Reliability: monitoring, pooling, cron`). Verify `@sentry/nextjs` docs for Next.js 16 App Router before installing.
+
+### G01 · Reliability: monitoring, pooling, cron · 2026-11-29
+- Changed: `package.json`, `package-lock.json`, `src/lib/env.ts`, `src/lib/db/prisma.ts`, `next.config.ts`, `src/app/global-error.tsx`, `src/instrumentation.ts`, `src/instrumentation-client.ts`, `sentry.common.ts`, `sentry.server.config.ts`, `sentry.edge.config.ts`, `prisma/migrations/20261129141000_g01_supabase_cron/migration.sql`, `docs/agent/RUNBOOK_CRON.md`, `scripts/check-keys.ts`, `.github/workflows/jobs.yml`, `.env.example`, `tests/unit/prisma-pooling.test.ts`
+- Verified against docs/types: `@sentry/nextjs@11.20.0` (`build/types/index.types.d.ts`, `build/types/config/index.d.ts`, `build/types/config/types.d.ts`, `build/types/common/captureRequestError.d.ts`, `build/types/client/index.d.ts`), `src/app/api/jobs/[name]/route.ts` (`x-job-secret` header).
+- Migration SQL (`prisma/migrations/20261129141000_g01_supabase_cron/migration.sql`):
+  - Idempotent `DO $$ ... $$` block that no-ops if `pg_cron`, `pg_net`, or `vault.decrypted_secrets` (`civicpulse_app_url`, `civicpulse_job_secret`) are absent; otherwise unschedules and schedules all 10 jobs (`sla-check`, `ai-queue`, `weather`, `priority-recompute`, `durability`, `traffic-sample`, `traffic-profile`, `repair-windows`, `insights`, `ai-assess`) via `net.http_post` with `x-job-secret`.
+- Checks run:
+  ```
+  $ PRISMA_TARGET=test npx prisma migrate deploy
+  18 migrations found in prisma/migrations
+  Applying migration `20261129141000_g01_supabase_cron` -> All migrations have been successfully applied.
+
+  $ npm run check:keys
+  SENTRY_DSN: NOT SET | NEXT_PUBLIC_SENTRY_DSN: NOT SET (22/30 keys set)
+
+  $ npx vitest run tests/unit/prisma-pooling.test.ts
+  Test Files  1 passed (1) | Tests  5 passed (5)
+
+  $ npm run lint
+  ✖ 61 problems (0 errors, 61 warnings)
+
+  $ npm run typecheck
+  tsc --noEmit (exit 0)
+
+  $ npx next build --webpack (without SENTRY_DSN) -> Compiled successfully, 29/29 static pages, exit 0
+  $ npx next build --webpack (with dummy SENTRY_DSN + NEXT_PUBLIC_SENTRY_DSN) -> Compiled successfully, 29/29 static pages, exit 0
+
+  $ npm test
+  Test Files  1 failed | 108 passed (109) | Tests  3 failed | 599 passed (602)
+  (Only the 3 baseline seed-auth.test.ts failures)
+  ```
+- Notes for the next task: Proceed to G02 (`Field crew logins`). Check `prisma/schema.prisma` (`enum Role`, `Personnel`, `User`, `ActionLog`), `src/lib/auth.ts`, `src/lib/api/auth.ts`, `src/middleware.ts` / `proxy.ts`, and `PersonnelManager.tsx`.
+
+### G02 · Field crew logins · 2026-11-29
+- Changed: `prisma/schema.prisma`, `prisma/migrations/20261129143000_g02_field_crew_logins/migration.sql`, `src/types/next-auth.d.ts`, `src/lib/auth.ts`, `src/lib/api/auth.ts`, `src/app/api/account/password/route.ts`, `src/app/api/personnels/[id]/route.ts`, `src/app/api/personnels/[id]/crew-login/route.ts`, `src/lib/desk/personnelData.ts`, `src/components/authority/PersonnelManager.tsx`, `src/app/(auth)/login/staff/page.tsx`, `src/app/account/security/page.tsx`, `src/app/crew/page.tsx`, `src/components/layout/GlobalHeader.tsx`, `tests/unit/crew-login-guards.test.ts`, `tests/e2e/crew-login.spec.ts`
+- Verified against docs/code: `prisma/schema.prisma`, `src/lib/auth.ts`, `src/lib/api/auth.ts`, `src/app/api/account/password/route.ts`, `src/app/account/security/page.tsx`, `src/components/layout/GlobalHeader.tsx`.
+- Migration SQL (`prisma/migrations/20261129143000_g02_field_crew_logins/migration.sql`):
+  - `ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'FIELD';`
+  - `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false;`
+  - `ALTER TABLE "Personnel" ADD COLUMN IF NOT EXISTS "userId" TEXT;` + unique index + FK to `User(id)`.
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129143000_g02_field_crew_logins` -> All migrations have been successfully applied.
+
+  $ npx vitest run tests/unit/crew-login-guards.test.ts
+  Test Files  1 passed (1) | Tests  2 passed (2)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 61 problems (0 errors, 61 warnings)
+
+  $ npx playwright test tests/e2e/crew-login.spec.ts
+  1 passed (1.7m) [includes next build --webpack]
+
+  $ npm test
+  Test Files  1 failed | 109 passed (110) | Tests  3 failed | 601 passed (604)
+  (Only the 3 baseline seed-auth.test.ts failures)
+  ```
+- Notes for the next task: Proceed to G03 (`Crew screen (phone-first)`), followed by **Gate A**. Check `src/lib/issues/stateMachine.ts`, `src/lib/issues/timeline.ts`, `src/app/api/desk/route-plan/route.ts`, and citizen capture / offline outbox components.
+
+### G03 · Crew screen (phone-first) · 2026-11-29
+- Changed: `config/crew.ts`, `src/lib/crew/arrival.ts`, `src/lib/crew/server.ts`, `src/lib/issues/stateMachine.ts`, `src/lib/issues/timeline.ts`, `src/app/api/crew/jobs/route.ts`, `src/app/api/crew/jobs/[id]/arrive/route.ts`, `src/app/api/crew/jobs/[id]/start/route.ts`, `src/app/api/crew/jobs/[id]/claim/route.ts`, `src/app/api/crew/jobs/[id]/blocked/route.ts`, `src/components/crew/CrewJobsView.tsx`, `src/app/crew/page.tsx`, `src/app/api/desk/queue/route.ts`, `src/components/desk/DeskQueue.tsx`, `src/components/desk/IssueDrawer.tsx`, `tests/unit/crew-arrival.test.ts`, `tests/unit/crew-state-machine.test.ts`, `tests/e2e/crew-flow.spec.ts`
+- Verified against code: `src/lib/issues/stateMachine.ts`, `src/lib/issues/timeline.ts`, `src/app/api/desk/dispatch/route.ts` (`SavedRoute.geomJson` shape), `src/app/api/issues/[id]/actions/route.ts` (`verifyEvidence` + `uploadEvidencePhoto`), `src/components/evidence/CaptureCamera.tsx`.
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/crew-arrival.test.ts tests/unit/crew-state-machine.test.ts
+  Test Files  2 passed (2) | Tests  8 passed (8)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 61 problems (0 errors, 61 warnings)
+
+  $ npx playwright test tests/e2e/crew-flow.spec.ts
+  1 passed (1.9m) [includes next build --webpack]
+
+  $ npm test
+  Test Files  1 failed | 111 passed (112) | Tests  3 failed | 609 passed (612)
+  (Only the 3 baseline seed-auth.test.ts failures)
+  ```
+- Section 4 rows ticked: #1, #2, #3.
+- Notes for the next task: **Gate A** reached. After Sujay merges `feat/v3-gaps -> v2` and replies `"merged"`, run `git pull origin v2` and proceed to G04 (`Notification core`).
+
+### G04 · Notification core · 2026-11-29
+- Changed: `prisma/schema.prisma`, `prisma/migrations/20261129154000_g04_notifications/migration.sql`, `src/lib/notifications/templates.ts`, `src/lib/notifications/emit.ts`, `src/app/api/notifications/route.ts`, `src/components/layout/NotificationCenter.tsx`, `src/app/api/issues/[id]/actions/route.ts`, `src/app/api/desk/dispatch/route.ts`, `src/app/api/crew/jobs/[id]/arrive/route.ts`, `src/app/api/crew/jobs/[id]/start/route.ts`, `src/app/api/crew/jobs/[id]/claim/route.ts`, `src/app/api/crew/jobs/[id]/blocked/route.ts`, `src/lib/jobs/runner.ts`, `src/lib/audit/blindAudit.ts`, `tests/unit/notification-events.test.ts`
+- Verified against code: `prisma/schema.prisma`, `src/app/api/notifications/route.ts`, `src/components/layout/NotificationCenter.tsx`, `src/lib/audit/blindAudit.ts`, `src/lib/jobs/runner.ts`.
+- Migration SQL (`prisma/migrations/20261129154000_g04_notifications/migration.sql`):
+  - Added `NotificationChannel` (`IN_APP`, `WEB_PUSH`, `EMAIL`, `WHATSAPP`) and `DeliveryStatus` (`PENDING`, `SENT`, `FAILED`, `SKIPPED`) enums, plus `Notification`, `NotificationDelivery`, and `NotificationPreference` tables with user/status indexes.
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129154000_g04_notifications` -> All migrations have been successfully applied.
+
+  $ npx vitest run tests/unit/blind-audit-unit.test.ts tests/unit/route-optimizer-audit.test.ts tests/unit/repair-lifecycle-integration.test.ts tests/unit/notification-events.test.ts tests/unit/notifications.test.ts
+  Test Files  5 passed (5) | Tests  31 passed (31)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 61 problems (0 errors, 61 warnings)
+  $ npx next build --webpack -> Compiled successfully, 29/29 static pages, exit 0
+  ```
+- Section 4 rows ticked: #4, #5.
+- Notes for the next task: Proceed to G05 (`Delivery channels`). Note G05 has `[DECISION]` markers for Email provider (suggest Resend) and WhatsApp provider (Meta Cloud API vs Gupshup). Check `PushSubscription` model and existing service worker (`public/sw.js` or similar) first.
+
+### G07 · Public scorecard and warranty liability · 2026-11-29
+- Changed: `src/lib/accountability/csv.ts`, `src/lib/accountability/scorecard.ts`, `src/lib/accountability/warranty.ts`, `src/components/public/AccountabilityView.tsx`, `src/app/(public)/accountability/page.tsx`, `src/app/(public)/ward/[id]/page.tsx`, `src/app/(public)/claim-gap/page.tsx`, `src/components/desk/IssueDrawer.tsx`, `tests/unit/accountability.test.ts`
+- Verified against code: `src/lib/issues/claimGapData.ts`, `src/app/(public)/ward/[id]/page.tsx`, `src/app/(public)/claim-gap/page.tsx`, `src/components/desk/IssueDrawer.tsx`, `src/app/api/issues/[id]/actions/route.ts`.
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/accountability.test.ts
+  Test Files  1 passed (1) | Tests  3 passed (3)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings; cleared unused setLiabilityClauseRef)
+  $ npx next build --webpack -> Compiled successfully, 29/29 static pages, exit 0
+  ```
+- Section 4 rows ticked: #8, #9.
+- Notes for the next task: **Gate B** reached (PR `feat/v3-gaps -> v2`), and **G05** is awaiting `[DECISION]` on Email provider (Resend?) and WhatsApp provider (Meta Cloud API vs Gupshup). Also `G11` (multi-crew planning) is unblocked if continuing before G05 decision.
+
+### G05 · Delivery channels · 2026-11-29
+- Changed: `.agents/rules/civicpulse-v3.md`, `docs/agent/ASSUMPTIONS.md`, `docs/agent/DECISIONS.md`, `docs/agent/RUNBOOK_CRON.md`, `docs/plan/PLAN_V3.md`, `docs/agent/WHATSAPP_TEMPLATES.md`, `package.json`, `package-lock.json`, `src/lib/env.ts`, `.env.example`, `scripts/check-keys.ts`, `src/lib/notifications/mask.ts`, `src/lib/external/webpush.ts`, `src/lib/external/email.ts`, `src/lib/external/whatsapp.ts`, `public/sw.js`, `src/app/api/notifications/push/route.ts`, `src/app/api/notifications/unsubscribe/route.ts`, `src/app/api/notifications/preferences/route.ts`, `src/components/settings/NotificationPreferencesForm.tsx`, `src/app/account/notifications/page.tsx`, `src/lib/jobs/notifications.ts`, `src/lib/jobs/runner.ts`, `prisma/migrations/20261129162000_g05_notifications_cron/migration.sql`, `tests/fixtures/notifications/*`, `tests/contract/notification-channels.test.ts`, `tests/unit/notifications-job.test.ts`, `tests/unit/jobs-route.test.ts`
+- Verified against docs/types: `web-push` (`@types/web-push`), Resend REST API (`POST /emails`, 100/day free tier), Meta WhatsApp Cloud API `v22.0` (`POST /{phone-number-id}/messages`), Sentry Developer (5,000 errors/mo) & UptimeRobot (50 monitors, 5m interval) free-tier limits recorded in `ASSUMPTIONS.md`.
+- Migration SQL (`prisma/migrations/20261129162000_g05_notifications_cron/migration.sql`): schedules `civicpulse-notifications` (`*/2 * * * *`) on Supabase `pg_cron` (safe no-op when `pg_cron`/`pg_net` absent).
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129162000_g05_notifications_cron` -> All migrations have been successfully applied.
+
+  $ npm run gen:vapid -> generated NEXT_PUBLIC_VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY
+
+  $ npx vitest run tests/contract/notification-channels.test.ts tests/unit/notifications-job.test.ts tests/unit/jobs-route.test.ts
+  Test Files  3 passed (3) | Tests  13 passed (13)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 29/29 static pages, exit 0
+  ```
+- Section 4 row ticked: #6.
+- Notes for the next task: Proceed to G06 (`Escalation chain`). Note G06 has `[USER INPUT]` for real pilot ward escalation contacts (seed placeholder contacts with `isSeed: true` and provide desk management UI).
+
+### G06 · Escalation chain · 2026-11-29
+- Changed: `config/escalation.ts`, `prisma/schema.prisma`, `prisma/migrations/20261129170000_g06_escalation_chain/migration.sql`, `src/lib/escalation/policy.ts`, `src/lib/escalation/service.ts`, `src/lib/notifications/templates.ts`, `src/lib/notifications/emit.ts`, `src/lib/jobs/runner.ts`, `src/lib/issues/timeline.ts`, `src/app/(public)/issue/[id]/page.tsx`, `src/app/citizen/report/[id]/page.tsx`, `src/app/api/desk/queue/route.ts`, `src/app/api/escalations/[id]/acknowledge/route.ts`, `src/app/api/escalations/contacts/route.ts`, `src/components/desk/EscalationsManager.tsx`, `src/app/desk/escalations/page.tsx`, `src/app/desk/layout.tsx`, `src/components/desk/IssueDrawer.tsx`, `prisma/seed.ts`, `tests/unit/escalation.test.ts`, `tests/unit/jobs-route.test.ts`
+- Migration SQL (`prisma/migrations/20261129170000_g06_escalation_chain/migration.sql`): creates `enum EscalationLevel` (`L1`, `L2`, `L3`), `EscalationContact`, `Escalation`, indexes/FKs, and schedules `civicpulse_escalations` (`0 * * * *`) in `pg_cron` when available.
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129170000_g06_escalation_chain` -> All migrations have been successfully applied.
+
+  $ npx vitest run tests/unit/escalation.test.ts tests/unit/jobs-route.test.ts
+  Test Files  2 passed (2) | Tests  11 passed (11)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 30/30 static pages, exit 0
+  ```
+- Section 4 row ticked: #7.
+- Notes for the next task: Proceed to **G08 · RTI / evidence export** (depends on G07). Export issue/ward evidence bundle (hashes, timestamps, timeline, warranty/escalation titles, sanitized of citizen PII).
+
+### G08 · RTI / evidence export · 2026-11-29
+- Changed: `src/lib/export/redaction.ts`, `src/lib/export/rti.ts`, `src/lib/export/html.ts`, `src/app/api/issues/[id]/export/route.ts`, `src/app/api/ward/[id]/export/route.ts`, `src/components/report/ReportDetailView.tsx`, `src/app/(public)/ward/[id]/page.tsx`, `tests/unit/export-redaction.test.ts`
+- Verified against code: `src/app/(public)/issue/[id]/page.tsx`, `src/components/report/ReportDetailView.tsx`, `src/app/(public)/ward/[id]/page.tsx`, `src/lib/issues/timeline.ts`.
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/export-redaction.test.ts
+  Test Files  1 passed (1) | Tests  3 passed (3)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 30/30 static pages, exit 0
+  ```
+- Section 4 row ticked: #10.
+- Notes for the next task: Proceed to **G09 · Privacy (DPDP Act 2023 basics)** with 1 GB Supabase storage amendments (max 1280px wide / ~150KB derivative, genuine original deletion in retention job, `storage` job + `/api/health` storage-usage line). Note `[DECISION]` for face/plate detector (zero-budget ₹0 constraint) and `[USER INPUT]` for `/privacy` page review.
+
+### G09 · Privacy (DPDP Act 2023 basics) · 2026-11-29
+- Changed: `package.json`, `config/privacy.ts`, `prisma/schema.prisma`, `prisma/migrations/20261129173000_g09_privacy_dpdp/migration.sql`, `src/lib/privacy/image.ts`, `src/lib/privacy/jobs.ts`, `src/lib/external/storage.ts`, `src/lib/jobs/runner.ts`, `src/app/api/health/route.ts`, `src/app/api/auth/register/route.ts`, `src/app/(auth)/login/citizen/page.tsx`, `src/app/(public)/privacy/page.tsx`, `src/app/api/account/export/route.ts`, `src/app/api/account/delete/route.ts`, `src/app/api/desk/reports/[id]/blur/route.ts`, `src/components/settings/AccountPrivacyView.tsx`, `src/app/account/privacy/page.tsx`, `tests/unit/privacy.test.ts`, `tests/contract/privacy-account.test.ts`, `tests/unit/jobs-route.test.ts`
+- Decision recorded (`docs/agent/DECISIONS.md`): use `sharp@0.34.5` for automatic EXIF stripping, max 1280px / <= 150KB JPEG derivatives, and desk-marked Gaussian blur regions (no `onnxruntime-node` bundle bloat under ₹0/serverless constraints).
+- Migration SQL (`prisma/migrations/20261129173000_g09_privacy_dpdp/migration.sql`): adds `User.consentVersion`, `consentAcceptedAt`, `deletedAt`; `Report.originalPath`, `derivativeUrl`, `derivativePath`, `sourcePhotoSha256`, `exifStripped`, `blurRegions`, `blurredAt`, `originalDeletedAt`, `sizeBytes`; `StorageUsageSnapshot` table; schedules `civicpulse_blur` (`*/15 * * * *`), `civicpulse_retention` (`0 3 * * *`), and `civicpulse_storage` (`0 */6 * * *`) in `pg_cron` when available.
+- Checks run:
+  ```
+  $ npm run db:test:migrate
+  Applying migration `20261129173000_g09_privacy_dpdp` -> All migrations have been successfully applied.
+
+  $ npx vitest run tests/unit/privacy.test.ts tests/contract/privacy-account.test.ts tests/unit/jobs-route.test.ts
+  Test Files  3 passed (3) | Tests  8 passed (8)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 32/32 static pages, exit 0
+  ```
+- Section 4 rows ticked: #11, #12.
+- Notes for the next task: Proceed to **G10 · Kannada and voice input** (depends on G09). Note `[USER INPUT]` for `docs/agent/KANNADA_REVIEW.md`.
+
+### G10 · Kannada and voice input · 2026-11-29
+- Changed: `src/messages/en.json`, `src/messages/kn.json`, `docs/agent/KANNADA_REVIEW.md`, `src/lib/i18n/index.tsx`, `src/components/layout/LanguageSwitcher.tsx`, `src/components/citizen/VoiceDescriptionButton.tsx`, `src/components/providers.tsx`, `src/components/layout/GlobalHeader.tsx`, `src/app/citizen/report/page.tsx`, `src/lib/notifications/templates.ts`, `tests/unit/i18n.test.ts`, `docs/agent/DECISIONS.md`
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/i18n.test.ts
+  Test Files  1 passed (1) | Tests  2 passed (2)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 32/32 static pages, exit 0
+  ```
+- Section 4 row ticked: #13.
+- Notes for the next task: Proceed to **G11 · Multi-crew planning, materials, work windows** (then **Gate C**). Note `[USER INPUT]` for `config/materials.ts` engineering quantities.
+
+### G11 · Multi-crew planning, materials, work windows · 2026-11-29
+- Changed: `config/materials.ts`, `config/workWindows.ts`, `src/lib/routing/multiCrew.ts`, `src/app/api/desk/route-plan/route.ts`, `src/components/desk/MultiCrewPanel.tsx`, `src/components/desk/RouteOptimizerView.tsx`, `tests/unit/multi-crew.test.ts`
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/multi-crew.test.ts
+  Test Files  1 passed (1) | Tests  4 passed (4)
+
+  $ npm run typecheck -> exit 0
+  $ npm run lint -> ✖ 60 problems (0 errors, 60 warnings)
+  $ npx next build --webpack -> Compiled successfully, 32/32 static pages, exit 0
+  ```
+- Section 4 rows ticked: #14, #15.
+- Notes for the next task: **Gate C** reached (`feat/v3-gaps -> v2`). After Gate C merge, proceed to **G12 · Pre-monsoon drain suggestions**, **G13 · Impact metrics and pilot kit**, and **G14 · Final verification (Gate D)**.
+
+### G11a · Fix connection starvation and bound outbox queries · 2026-11-29
+- Changed: `src/lib/db/prisma.ts`, `tests/unit/prisma-pooling.test.ts`, `src/lib/notifications/emit.ts`, `docs/agent/DECISIONS.md`
+- Root cause fixed: removed `connection_limit=1` injection in `resolveConnectionString` (which caused `P2028` interactive transaction timeouts), and batched `emitIssueEvent` with one `tx.notification.findMany`, one `tx.notification.createMany`, and one `tx.notificationDelivery.createMany`.
+- Checks run:
+  ```
+  $ npx vitest run tests/unit/prisma-pooling.test.ts tests/unit/notification-events.test.ts tests/unit/e2e-lifecycle-audit.test.ts
+  Test Files  3 passed (3) | Tests  11 passed (11)
+
+  $ npm test
+  Test Files  2 failed | 120 passed (122) | Tests  4 failed | 638 passed (642)
+  - tests/unit/notification-events.test.ts: PASSED (4/4)
+  - tests/unit/e2e-lifecycle-audit.test.ts: PASSED (2/2)
+  - tests/unit/ai-analyst.test.ts: 1 failed ("does not call Overpass live during assessment") due to tryIncrementAnalystQuota() hitting exhausted prisma.apiUsage quota in the shared local test DB.
+  - tests/contract/seed-auth.test.ts: 3 baseline failures (recorded in G00).
+  ```
+
+### G11d · Quota test hook sweep · 2026-11-30
+- Sweep of every test file under `tests/` touching `runAi`, `checkQuota`, `prisma.aiRun`, `prisma.apiUsage`, `explainPrioritySentence`, `processG1Triage`/`Job`, `processG2FixCheck`/`Job`, `assessIssue*`, `generateWardBrief`, `askDeskAnalyst`, or `recomputeIssuePriority`:
+  - **Changed** (added `setMockCallCountForTesting(0)` in `beforeEach` and `resetDailyQuotaForTesting()` in `afterEach`):
+    1. `tests/unit/explainer.test.ts`
+    2. `tests/unit/photo-triage.test.ts`
+    3. `tests/unit/fix-check.test.ts`
+    4. `tests/unit/ai-queue-g1.test.ts`
+    5. `tests/unit/g1-photo-triage-enhanced.test.ts`
+    6. `tests/unit/honesty-labels.test.ts`
+    7. `tests/unit/phase5-ui-integration.test.ts`
+    8. `tests/unit/ai-results-surface.test.ts`
+    9. `tests/unit/ai-analyst.test.ts` (kept `prisma.apiUsage` mocks for `tryIncrementAnalystQuota`, added `setMockCallCountForTesting(0)`/`resetDailyQuotaForTesting()`)
+  - **Checked & already safe / intentional**:
+    - `tests/contract/ai-provider-chain.test.ts` (already uses `setMockCallCountForTesting` / `resetDailyQuotaForTesting`)
+    - `tests/unit/ai-quota.test.ts` (explicitly tests `checkQuota` with `setMockCallCountForTesting` / `resetDailyQuotaForTesting`)
+    - `tests/unit/ai-queue-deleted-target.test.ts` (returns early on missing/deleted target before `runAi`)
+    - `tests/unit/traffic-endpoint-and-tomtom.test.ts` (already mocks `prisma.apiUsage`)
+    - `tests/unit/tomtom-product-quota.test.ts` (explicitly tests TomTom `ApiUsage` quota with cleanup)
+    - `tests/unit/traffic-profile.test.ts` (explicitly tests `tryIncrementDailyQuota` with test key)
+    - `tests/unit/traffic-priority-recompute.test.ts` (tests priority math; `recomputeIssuePriority` falls back cleanly)
+    - `tests/unit/area-briefing-audit.test.ts` & `tests/unit/repair-lifecycle-integration.test.ts` (mock `askDeskAnalyst` / `recomputeIssuePriority`)
+    - `tests/unit/area-briefing.test.ts` (mocks `runAi` directly)
+    - `tests/unit/ai-jsonschema.test.ts` (static scan only)
+    - `tests/unit/qa-phase1-fixes.test.ts` (static file content check only)

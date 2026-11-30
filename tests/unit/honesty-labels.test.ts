@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import { prisma } from "@/lib/db/prisma";
@@ -12,6 +12,15 @@ import { computeInputHash } from "@/lib/ai/run";
 import { GET as logGET } from "@/app/api/issues/[id]/log/route";
 import { LlmAdapter, LlmGenerateResult } from "@/lib/external/llm/types";
 import { upsertSeedReport, demoPhotoForCategory } from "../../prisma/seed-evidence";
+import { setMockCallCountForTesting, resetDailyQuotaForTesting } from "@/lib/ai/quota";
+
+beforeEach(() => {
+  setMockCallCountForTesting(0);
+});
+
+afterEach(() => {
+  resetDailyQuotaForTesting();
+});
 
 describe("Evidence count (IssueDrawer)", () => {
   it("shows 'No evidence yet' for zero reports instead of inflating to 1", () => {

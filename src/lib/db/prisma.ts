@@ -31,13 +31,15 @@ if (isTestEnv) {
   }
 }
 
-function resolveConnectionString(rawUrl?: string): string {
+export function resolveConnectionString(rawUrl?: string): string {
   if (!rawUrl) {
     throw new Error("Database URL is missing in environment");
   }
   let url = rawUrl;
-  if (url.includes(':6543') && !url.includes('pgbouncer=true')) {
-    url += url.includes('?') ? '&pgbouncer=true' : '?pgbouncer=true';
+  if (url.includes(':6543')) {
+    if (!url.includes('pgbouncer=true')) {
+      url += url.includes('?') ? '&pgbouncer=true' : '?pgbouncer=true';
+    }
   }
   if (!url.includes('connect_timeout=')) {
     url += url.includes('?') ? '&connect_timeout=30' : '?connect_timeout=30';

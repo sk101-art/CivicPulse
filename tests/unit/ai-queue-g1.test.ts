@@ -1,11 +1,19 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { prisma } from "@/lib/db/prisma";
 import { processG1Job } from "@/lib/ai/triage";
 import { runJob } from "@/lib/jobs/runner";
 import { Category, EvidenceRole, Status, Band } from "@prisma/client";
 import { LlmAdapter, LlmGenerateResult } from "@/lib/external/llm/types";
+import { setMockCallCountForTesting, resetDailyQuotaForTesting } from "@/lib/ai/quota";
 
 describe("G1 AI Queue processing and orphan skipping", () => {
+  beforeEach(() => {
+    setMockCallCountForTesting(0);
+  });
+
+  afterEach(() => {
+    resetDailyQuotaForTesting();
+  });
   const createdJobIds: string[] = [];
   const createdReportIds: string[] = [];
   const createdIssueIds: string[] = [];

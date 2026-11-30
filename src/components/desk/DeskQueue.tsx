@@ -490,7 +490,7 @@ export function DeskQueue({ initialIssues, agencies, wards = [], initialLoadErro
                       </div>
 
                       {/* 5. Status */}
-                      <div className="py-2.5 px-2.5 lg:px-3 flex items-center min-w-0">
+                      <div className="py-2.5 px-2.5 lg:px-3 flex flex-col items-start justify-center gap-1 min-w-0">
                         <span
                           className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
                             STATUS_STYLES[issue.status] || STATUS_STYLES.OPEN
@@ -498,6 +498,14 @@ export function DeskQueue({ initialIssues, agencies, wards = [], initialLoadErro
                         >
                           {issue.status.replace(/_/g, ' ')}
                         </span>
+                        {Array.isArray((issue as { actions?: Array<{ action: string; note?: string | null }> }).actions) &&
+                          (issue as { actions?: Array<{ action: string; note?: string | null }> }).actions!.some(
+                            (a) => a.action === 'CREW_BLOCKED'
+                          ) && (
+                            <span className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-[#FFFBEB] text-[#92400E] border-[#FCD34D]">
+                              Crew blocked
+                            </span>
+                          )}
                       </div>
 
                       {/* 6. SLA Clock */}

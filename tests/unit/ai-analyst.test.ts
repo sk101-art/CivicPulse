@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { setMockCallCountForTesting, resetDailyQuotaForTesting } from "@/lib/ai/quota";
 import {
   AssessOutputSchema,
   WardBriefSchema,
@@ -22,6 +23,13 @@ import { numbersGrounded } from "@/lib/ai/validators";
 import { getRulesFallback } from "@/lib/ai/providers/rules";
 
 describe("Phase 4: AI Analyst (Desk Co-pilot: Gemini → Groq → Rules)", () => {
+  beforeEach(() => {
+    setMockCallCountForTesting(0);
+  });
+
+  afterEach(() => {
+    resetDailyQuotaForTesting();
+  });
   describe("G-ASSESS (Per-Issue Intelligence Summary)", () => {
     it("generates valid schema output via rules fallback when LLM is unavailable", () => {
       const fallback = getRulesFallback("G-ASSESS", {
@@ -79,6 +87,9 @@ describe("Phase 4: AI Analyst (Desk Co-pilot: Gemini → Groq → Rules)", () =>
 
       vi.spyOn(tomtomModule, "getFlowSegment").mockResolvedValue(null as any);
       vi.spyOn(prisma.aiRun, "findFirst").mockResolvedValue(null as any);
+      vi.spyOn(prisma.apiUsage, "findUnique").mockResolvedValue(null as any);
+      vi.spyOn(prisma.apiUsage, "upsert").mockResolvedValue({} as any);
+      vi.spyOn(prisma, "$transaction").mockResolvedValue([] as any);
 
       const output = {
         summary: "Recorded deterioration estimate 80/100; expected days to worsen 14.",

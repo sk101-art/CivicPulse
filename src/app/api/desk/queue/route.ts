@@ -102,15 +102,47 @@ export async function GET(req: Request) {
         },
         _count: { select: { reports: true, comments: true } },
         reports: {
-          take: 1,
+          take: 10,
           orderBy: { createdAt: "desc" },
           select: {
             id: true,
+            role: true,
             photoUrl: true,
             photoSha256: true,
             gpsAccuracyM: true,
             capturedAt: true,
             createdAt: true,
+          },
+        },
+        actions: {
+          where: { action: { in: ["CREW_ARRIVED", "CREW_BLOCKED"] } },
+          orderBy: { createdAt: "desc" },
+          take: 4,
+          select: {
+            id: true,
+            action: true,
+            note: true,
+            createdAt: true,
+          },
+        },
+        escalations: {
+          orderBy: { triggeredAt: "desc" },
+          select: {
+            id: true,
+            level: true,
+            triggeredAt: true,
+            notifiedAt: true,
+            acknowledgedAt: true,
+            acknowledgedBy: true,
+            note: true,
+            contact: {
+              select: {
+                id: true,
+                level: true,
+                title: true,
+                name: true,
+              },
+            },
           },
         },
       },

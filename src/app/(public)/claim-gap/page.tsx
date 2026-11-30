@@ -35,6 +35,12 @@ export default async function ClaimGapPage() {
               {role === 'AUTHORITY' ? 'Back to Operations Queue' : 'Back to Dashboard'}
             </Link>
             <div className="flex items-center gap-2">
+              <Link
+                href="/accountability"
+                className="px-3 py-1 rounded-xl text-xs font-semibold bg-[#355858] text-white hover:bg-[#293732] transition-colors"
+              >
+                Agency &amp; Contractor Scorecard
+              </Link>
               <span className="px-3 py-1 rounded-xl text-xs font-mono font-medium bg-[#FFFFFF] border border-[#DDDCD3] text-[#65736B] shadow-sm">
                 Public Accountability Ledger
               </span>

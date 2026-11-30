@@ -115,6 +115,7 @@ export interface DeskIssueItem {
   }>;
   reports?: Array<{
     id: string;
+    role?: string;
     photoUrl: string;
     photoSha256?: string | null;
     gpsAccuracyM?: number | null;
@@ -145,6 +146,20 @@ export interface DeskIssueItem {
   expectedDaysToWorsen?: number | null;
   isHotspot?: boolean;
   bestRepairWindow?: RepairWindowResult | null;
+  actions?: Array<{
+    id: string;
+    action: string;
+    note?: string | null;
+    createdAt: string | Date;
+  }>;
+  escalations?: Array<{
+    id: string;
+    level: string;
+    triggeredAt: string | Date;
+    acknowledgedAt?: string | Date | null;
+    note?: string | null;
+    contact?: { title: string; name: string } | null;
+  }>;
 }
 
 interface AgencyOption {
@@ -187,6 +202,8 @@ const HISTORY_LABELS: Record<string, string> = {
   CONFIRMED: 'Duplicate report merged',
   DUPLICATE_MERGED: 'Duplicate report merged',
   CREATED: 'Reported',
+  CREW_ARRIVED: 'Crew arrived on site',
+  CREW_BLOCKED: 'Crew reported blocker',
   START_WORK: 'Work started',
   CLAIM_FIX: 'Repair claimed',
   ASSIGN_PERSONNEL: 'Personnel assigned',
@@ -269,6 +286,11 @@ export function IssueDrawer({
   const [contractorName, setContractorName] = useState(issue?.contractorName || '');
   const [tenderId, setTenderId] = useState(issue?.tenderId || '');
   const [liabilityClauseRef, setLiabilityClauseRef] = useState(issue?.liabilityClauseRef || '');
+  const [warrantyUntil, setWarrantyUntil] = useState(
+    issue?.warrantyUntil ? new Date(issue.warrantyUntil).toISOString().slice(0, 10) : ''
+  );
+  const [escAckNote, setEscAckNote] = useState('');
+  const [escAckBusy, setEscAckBusy] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   useEffect(() => {
     if (!issue) return;
@@ -343,8 +365,14 @@ export function IssueDrawer({
     .replace(/_/g, ' ')
     .toLowerCase()
     .replace(/\b\w/g, (c) => c.toUpperCase());
-  const latestReport = issue.reports?.[0];
-  const photoUrl = latestReport?.photoUrl || null;
+  const citizenReport =
+    issue.reports?.find((r) => r.role === 'REPORT') || issue.reports?.[0];
+  const claimFixReport = issue.reports?.find((r) => r.role === 'CLAIM_FIX');
+  const latestReport = citizenReport;
+  const photoUrl = citizenReport?.photoUrl || null;
+  const claimPhotoUrl = claimFixReport?.photoUrl || null;
+  const crewArrivedLog = issue.actions?.find((a) => a.action === 'CREW_ARRIVED') || null;
+  const crewBlockedLog = issue.actions?.find((a) => a.action === 'CREW_BLOCKED') || null;
   const reporterDisplay =
     issue.reporterName ||
     latestReport?.user?.name ||
@@ -600,6 +628,7 @@ export function IssueDrawer({
         contractorName: contractorName.trim() || undefined,
         tenderId: tenderId.trim() || undefined,
         liabilityClauseRef: liabilityClauseRef.trim() || undefined,
+        warrantyUntil: warrantyUntil ? new Date(warrantyUntil).toISOString() : undefined,
       });
       return;
     }
@@ -765,20 +794,45 @@ export function IssueDrawer({
                   </section>
                 )}
                 <div className="bg-[#FFFFFF] rounded-2xl p-5 border border-[#DDDCD3] shadow-[0_4px_16px_rgba(41,55,50,0.04)] space-y-4">
-                  <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[#DDDCD3] bg-[#E9ECE6]">
-                    {photoUrl ? (
-                      <Image src={photoUrl} alt="Defect evidence" fill className="object-cover" />
-                    ) : (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-[#65736B]" role="status">
-                        <ImageOff className="w-6 h-6" aria-hidden="true" />
-                        <span>No evidence photo submitted</span>
+                  <div className={claimPhotoUrl ? 'grid grid-cols-2 gap-2' : ''}>
+                    <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[#DDDCD3] bg-[#E9ECE6]">
+                      {photoUrl ? (
+                        <Image src={photoUrl} alt="Citizen defect evidence" fill className="object-cover" />
+                      ) : (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-[#65736B]" role="status">
+                          <ImageOff className="w-6 h-6" aria-hidden="true" />
+                          <span>No evidence photo submitted</span>
+                        </div>
+                      )}
+                      <div className="absolute top-2.5 right-2.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-md text-[10px] font-mono text-white flex items-center gap-1.5">
+                        <Shield className="w-3 h-3 text-[#527B7A]" />
+                        {claimPhotoUrl ? 'Report' : formatEvidenceCount(issue)}
+                      </div>
+                    </div>
+                    {claimPhotoUrl && (
+                      <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[#DDDCD3] bg-[#E9ECE6]">
+                        <Image src={claimPhotoUrl} alt="Crew repair claim photo" fill className="object-cover" />
+                        <div className="absolute top-2.5 right-2.5 bg-emerald-900/75 backdrop-blur-md px-2.5 py-1 rounded-md text-[10px] font-mono text-white">
+                          Claimed Fix
+                        </div>
                       </div>
                     )}
-                    <div className="absolute top-2.5 right-2.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-md text-[10px] font-mono text-white flex items-center gap-1.5">
-                      <Shield className="w-3 h-3 text-[#527B7A]" />
-                      {formatEvidenceCount(issue)}
-                    </div>
                   </div>
+
+                  {(crewArrivedLog || crewBlockedLog) && (
+                    <div className="rounded-xl border border-[#DDDCD3] bg-[#FAF9F5] p-3 text-xs space-y-1">
+                      {crewArrivedLog && (
+                        <div className="text-[#355858]">
+                          <strong>Crew arrived:</strong> {formatDateIST(crewArrivedLog.createdAt)}
+                        </div>
+                      )}
+                      {crewBlockedLog && (
+                        <div className="text-[#92400E]">
+                          <strong>Crew blocker:</strong> {crewBlockedLog.note || 'Reported blocked'}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Metadata key-value list */}
                   <div className="space-y-3 pt-1 text-xs">
@@ -983,6 +1037,29 @@ export function IssueDrawer({
                               className={`w-full px-3 py-2 rounded-xl border border-[#DDDCD3] text-[#293732] text-xs focus:outline-none focus:ring-1 focus:ring-[#527B7A] ${
                                 issue.tenderId ? 'bg-[#FAF9F5] text-[#65736B]' : 'bg-[#E9ECE6]'
                               }`}
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-medium text-[#65736B] block mb-1">
+                              Liability Clause Ref (Optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={liabilityClauseRef}
+                              onChange={(e) => setLiabilityClauseRef(e.target.value)}
+                              placeholder="e.g. Tender §14.2 DLP"
+                              className="w-full px-3 py-2 rounded-xl border border-[#DDDCD3] bg-[#E9ECE6] text-[#293732] text-xs focus:outline-none focus:ring-1 focus:ring-[#527B7A]"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-xs font-medium text-[#65736B] block mb-1">
+                              Warranty Until (Optional)
+                            </label>
+                            <input
+                              type="date"
+                              value={warrantyUntil}
+                              onChange={(e) => setWarrantyUntil(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl border border-[#DDDCD3] bg-[#E9ECE6] text-[#293732] text-xs focus:outline-none focus:ring-1 focus:ring-[#527B7A]"
                             />
                           </div>
                         </div>
@@ -1342,6 +1419,71 @@ export function IssueDrawer({
                       {issue.warrantyUntil ? formatDateIST(issue.warrantyUntil) : '—'}
                     </span>
                   </div>
+                  {issue.escalations && issue.escalations.length > 0 && (
+                    <div className="p-3 bg-[#FAF9F5] border border-[#DDDCD3] rounded-xl space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#65736B]">
+                        Escalation Chain
+                      </div>
+                      {issue.escalations.map((esc) => (
+                        <div key={esc.id} className="space-y-1.5 border-t border-[#E5E9E3] pt-2 first:border-t-0 first:pt-0">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-[#293732]">
+                              {esc.level} · {esc.contact?.title || 'Escalation contact'}
+                              {esc.contact?.name ? ` (${esc.contact.name})` : ''}
+                            </span>
+                            <span className="text-[11px] text-[#65736B]">
+                              {formatDateIST(esc.triggeredAt)}
+                            </span>
+                          </div>
+                          {esc.acknowledgedAt ? (
+                            <p className="text-[11px] text-[#537C60]">
+                              Acknowledged ({formatDateIST(esc.acknowledgedAt)}): {esc.note}
+                            </p>
+                          ) : (
+                            <div className="flex gap-1.5">
+                              <input
+                                type="text"
+                                value={escAckNote}
+                                onChange={(e) => setEscAckNote(e.target.value)}
+                                placeholder="Acknowledge note (pauses 72h)..."
+                                className="flex-1 rounded-lg border border-[#DDDCD3] bg-white px-2 py-1 text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                disabled={escAckBusy === esc.id || !escAckNote.trim()}
+                                onClick={async () => {
+                                  setEscAckBusy(esc.id);
+                                  setActionError(null);
+                                  try {
+                                    const res = await fetch(`/api/escalations/${esc.id}/acknowledge`, {
+                                      method: 'POST',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ note: escAckNote.trim() }),
+                                    });
+                                    if (!res.ok) {
+                                      const errData = await res.json().catch(() => ({}));
+                                      setActionError(errData?.error?.message || 'Failed to acknowledge escalation');
+                                    } else {
+                                      setEscAckNote('');
+                                      setActionSuccess(`Escalation ${esc.level} acknowledged (72h pause).`);
+                                      onActionComplete();
+                                    }
+                                  } catch {
+                                    setActionError('Network error acknowledging escalation.');
+                                  } finally {
+                                    setEscAckBusy(null);
+                                  }
+                                }}
+                                className="rounded-lg bg-[#355858] px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+                              >
+                                {escAckBusy === esc.id ? 'Saving...' : 'Acknowledge'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

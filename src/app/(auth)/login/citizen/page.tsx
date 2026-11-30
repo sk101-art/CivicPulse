@@ -23,6 +23,7 @@ import { CivicLogo } from '@/components/ui/CivicLogo';
 export default function CitizenLoginPage() {
   const router = useRouter();
   const [isSignUp, setIsSignUp] = useState(false);
+  const [consentAccepted, setConsentAccepted] = useState(true);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,12 +52,17 @@ export default function CitizenLoginPage() {
         setLoading(false);
         return;
       }
+      if (!consentAccepted) {
+        setError('Please accept the CivicPulse privacy notice to create an account.');
+        setLoading(false);
+        return;
+      }
 
       try {
         const regRes = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password }),
+          body: JSON.stringify({ name: name.trim(), email: cleanEmail, password, consentAccepted }),
         });
 
         if (!regRes.ok) {
@@ -302,6 +308,24 @@ export default function CitizenLoginPage() {
 
                   <Link href="/account/recovery" className="text-xs text-[#527B7A] underline hover:text-[#355858]">Forgot password?</Link>
                 </div>
+              )}
+
+              {isSignUp && (
+                <label className="flex items-start gap-2 pt-1 text-xs text-[#65736B] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={consentAccepted}
+                    onChange={(e) => setConsentAccepted(e.target.checked)}
+                    className="mt-0.5 rounded border-[#DDDCD3] text-[#355858] focus:ring-[#527B7A]/30 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>
+                    I consent to CivicPulse collecting my account details and geotagged reports as described in the{' '}
+                    <Link href="/privacy" className="underline text-[#355858] font-medium">
+                      DPDP Privacy Notice
+                    </Link>
+                    .
+                  </span>
+                </label>
               )}
 
               {/* Submit Button */}

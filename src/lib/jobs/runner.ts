@@ -1,6 +1,7 @@
 import "server-only";
 import { Status } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { emitIssueEvent } from "@/lib/notifications/emit";
 import { isConfigured } from "@/lib/env";
 import { processG1Job } from "@/lib/ai/triage";
 import { processG2Job } from "@/lib/ai/fixCheck";
@@ -13,6 +14,9 @@ import { runDailyInsightsJob } from "@/lib/insights/deterioration";
 import { runAiAssessJob } from "@/lib/ai/analyst";
 import { runRepairWindowsJob } from "@/lib/jobs/repairWindows";
 import { runGeocodeBackfillJob } from "@/lib/jobs/geocodeBackfill";
+import { runNotificationsJob } from "@/lib/jobs/notifications";
+import { runEscalationsJob } from "@/lib/escalation/service";
+import { runBlurJob, runRetentionJob, runStorageJob } from "@/lib/privacy/jobs";
 import { sanitizeErrorMessage } from "@/lib/api/errors";
 import { ACTIVE_CONFIRMED_STATUSES } from "@/lib/issues/visibility";
 
@@ -40,6 +44,11 @@ export const JOB_NAMES = [
   "ai-assess",
   "repair-windows",
   "geocode-backfill",
+  "notifications",
+  "escalations",
+  "blur",
+  "retention",
+  "storage",
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 
@@ -68,16 +77,16 @@ async function runSlaCheck(startedAt: number): Promise<Omit<JobResult, "job" | "
       slaDueAt: { lt: new Date() },
       status: { in: SLA_ACTIVE_STATUSES },
     },
-    select: { id: true, status: true },
+    select: { id: true, status: true, category: true },
     take: 200,
   });
 
   let processed = 0;
   for (const issue of overdue) {
     if (!budgetLeft(startedAt)) break;
-    await prisma.$transaction([
-      prisma.issue.update({ where: { id: issue.id }, data: { slaBreached: true } }),
-      prisma.actionLog.create({
+    await prisma.$transaction(async (tx) => {
+      await tx.issue.update({ where: { id: issue.id }, data: { slaBreached: true } });
+      await tx.actionLog.create({
         data: {
           issueId: issue.id,
           actorId: "system",
@@ -86,8 +95,13 @@ async function runSlaCheck(startedAt: number): Promise<Omit<JobResult, "job" | "
           fromStatus: issue.status,
           toStatus: issue.status,
         },
-      }),
-    ]);
+      });
+      await emitIssueEvent(tx, {
+        issueId: issue.id,
+        kind: "SLA_BREACHED",
+        category: issue.category,
+      });
+    });
     processed++;
   }
   return { processed };
@@ -303,6 +317,61 @@ export async function runJob(
           remaining: assessResult.remaining,
           failed: assessResult.failed,
           firstError: assessResult.firstError,
+        };
+        break;
+      }
+      case "notifications": {
+        const notifResult = await runNotificationsJob(startedAt);
+        result = {
+          processed: notifResult.processed,
+          skipped: notifResult.skipped,
+          failed: notifResult.failed,
+          remaining: notifResult.remaining,
+          partial: notifResult.partial,
+        };
+        break;
+      }
+      case "escalations": {
+        const escResult = await runEscalationsJob(startedAt);
+        result = {
+          processed: escResult.processed,
+          skipped: escResult.skipped,
+          failed: escResult.failed,
+          remaining: escResult.remaining,
+          partial: escResult.partial,
+        };
+        break;
+      }
+      case "blur": {
+        const blurResult = await runBlurJob(startedAt);
+        result = {
+          processed: blurResult.processed,
+          skipped: blurResult.skipped,
+          failed: blurResult.failed,
+          remaining: blurResult.remaining,
+          partial: blurResult.partial,
+        };
+        break;
+      }
+      case "retention": {
+        const retResult = await runRetentionJob(startedAt);
+        result = {
+          processed: retResult.processed,
+          skipped: retResult.skipped,
+          failed: retResult.failed,
+          remaining: retResult.remaining,
+          partial: retResult.partial,
+        };
+        break;
+      }
+      case "storage": {
+        const storeResult = await runStorageJob();
+        result = {
+          processed: storeResult.processed,
+          skipped: 0,
+          failed: 0,
+          remaining: 0,
+          partial: false,
         };
         break;
       }

@@ -25,6 +25,16 @@ export default async function PublicIssuePage({
     verifications: { orderBy: { createdAt: "desc" as const } },
     auditTasks: { include: { votes: { orderBy: { createdAt: "desc" as const } } } },
     assignments: { include: { personnel: true }, orderBy: { createdAt: "desc" as const }, take: 1 },
+    escalations: {
+      orderBy: { triggeredAt: "asc" as const },
+      select: {
+        id: true,
+        level: true,
+        triggeredAt: true,
+        acknowledgedAt: true,
+        contact: { select: { title: true } },
+      },
+    },
   };
 
   // The id may be an issue id or a report id: look both up in parallel.

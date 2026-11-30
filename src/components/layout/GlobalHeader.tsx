@@ -8,29 +8,33 @@ import { LogOut } from 'lucide-react';
 import { CivicLogo } from '@/components/ui/CivicLogo';
 import { GeoContextSelector } from '@/components/layout/GeoContextSelector';
 import { NotificationCenter } from '@/components/layout/NotificationCenter';
+import { LanguageSwitcher } from '@/components/layout/LanguageSwitcher';
+import { useT } from '@/lib/i18n';
 
 interface GlobalHeaderProps {
-  role?: 'CITIZEN' | 'AUTHORITY';
+  role?: 'CITIZEN' | 'AUTHORITY' | 'FIELD';
   className?: string;
 }
 
 export function GlobalHeader({ role = 'CITIZEN', className = '' }: GlobalHeaderProps) {
   const pathname = usePathname() || '';
+  const t = useT();
 
   // Determine current page badge or title for subtle breadcrumb
   const getPageContext = () => {
-    if (pathname.includes('/citizen/dashboard')) return 'Citizen Dashboard';
-    if (pathname.includes('/citizen/report')) return 'Report Defect';
-    if (pathname.includes('/citizen/audit')) return 'Repair Verification';
-    if (pathname.includes('/citizen/profile')) return 'Citizen Profile';
-    if (pathname.includes('/citizen/settings') || pathname.includes('/settings')) return 'Settings';
-    if (pathname.includes('/citizen/map')) return 'Civic Atlas Map';
+    if (pathname.startsWith('/crew')) return 'Field Crew';
+    if (pathname.includes('/citizen/dashboard')) return t('nav.citizenDashboard');
+    if (pathname.includes('/citizen/report')) return t('nav.reportDefect');
+    if (pathname.includes('/citizen/audit')) return t('nav.repairVerification');
+    if (pathname.includes('/citizen/profile')) return t('nav.citizenProfile');
+    if (pathname.includes('/citizen/settings') || pathname.includes('/settings')) return t('nav.settings');
+    if (pathname.includes('/citizen/map')) return t('nav.civicAtlasMap');
     if (pathname.includes('/desk/dashboard') || pathname === '/desk') return 'Operations Queue';
     if (pathname.includes('/desk/briefing')) return 'Area Briefing';
     if (pathname.includes('/desk/map')) return 'Route Optimizer';
     if (pathname.includes('/desk/personnels')) return 'Field Personnel';
-    if (pathname.includes('/claim-gap')) return 'Claim Gap Ledger';
-    if (pathname.includes('/issue/')) return 'Issue Details';
+    if (pathname.includes('/claim-gap')) return t('nav.claimGapLedger');
+    if (pathname.includes('/issue/')) return t('nav.issueDetails');
     return role === 'AUTHORITY' ? 'Municipal Desk' : 'Civic Ledger';
   };
 
@@ -58,6 +62,7 @@ export function GlobalHeader({ role = 'CITIZEN', className = '' }: GlobalHeaderP
 
         {/* Right Side: Persistent Global Utility Controls */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {role !== 'AUTHORITY' && <LanguageSwitcher />}
           {/* Geographical Context Selector */}
           <GeoContextSelector />
 
