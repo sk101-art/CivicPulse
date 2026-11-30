@@ -45,8 +45,10 @@ function toHazard(i: RouteIssue): RouteHazard {
     blockedShare: i.blockedShare,
     priority: i.priority,
     serious: i.serious || i.closure,
+    closure: i.closure,
     unavoidable: i.unavoidable,
     commuterImpact7d: i.commuterImpact7d,
+    factors: i.factors,
   };
 }
 
@@ -245,7 +247,7 @@ export function BaseMap({
 
       const scored: RouteOption[] = result.routes.map((r) => {
         const count = r.issues?.length ?? 0;
-        const serious = (r.issues ?? []).some((i) => i.serious || i.closure);
+        const serious = (r.issues ?? []).some((i) => (i.serious || i.closure) && !i.unavoidable);
         return {
           coords: r.coords,
           distance: r.distance,
@@ -255,6 +257,8 @@ export function BaseMap({
           issues: r.issues,
           delay: r.delay,
           avoidedIds: r.avoidedIds,
+          labels: r.labels,
+          note: r.note,
           hazards: count,
           status: serious ? "warn" : (r.avoidedIds?.length ?? 0) > 0 ? "rerouted" : "safe",
           isDetour: (r.avoidedIds?.length ?? 0) > 0,

@@ -3,7 +3,15 @@ import { z } from "zod";
 import { createHash } from "crypto";
 import { calculateTomTomRoute, LatLngPoint, SupportedTravelMode } from "@/lib/external/tomtom";
 import type { VehicleType } from "@/lib/routing/cost";
-import { planSafeRoute, distanceToPolylineM, CLOSURE_CORRIDOR_METERS, type HazardInput } from "@/lib/routing/safeRoute";
+import {
+  planSafeRoute,
+  distanceToPolylineM,
+  isRoadClosure,
+  CLOSURE_CORRIDOR_METERS,
+  type HazardInput,
+  type TripWeather,
+} from "@/lib/routing/safeRoute";
+import { loadHazardConditions, loadTripWeather } from "@/lib/routing/conditions";
 import { recordCommuterImpact, getCommuterImpact } from "@/lib/routing/impact";
 import { prisma } from "@/lib/db/prisma";
 import { withAuth } from "@/lib/api/auth";
@@ -11,8 +19,6 @@ import { ACTIVE_CONFIRMED_STATUSES } from "@/lib/issues/visibility";
 
 /** Hazards are loaded for a corridor around the trip, not the whole city. */
 const CORRIDOR_PAD_DEG = 0.04; // ~4.4 km
-/** An hour with this much rain makes waterlogging hazards count double. */
-const RAIN_MM_PER_HOUR = 1;
 
 const pointSchema = z.union([
   z.object({
@@ -136,19 +142,17 @@ export async function POST(req: NextRequest) {
       // isolated tests / no database: plan without hazards
     }
 
-    // Rain now, in the wards at either end of the trip (forecasts are keyed by ward id).
-    let raining = false;
+    // Live conditions at every hazard (its ward's rain, traffic on its road, road direction) and
+    // the trip's own weather, so each hazard is assessed under today's conditions before scoring.
     try {
-      const rain = await prisma.$queryRaw<Array<{ mm: number | null }>>`
-        SELECT max(f."precipMm") AS mm
-          FROM "WeatherForecast" f
-         WHERE f.hour = date_trunc('hour', now())
-           AND f."pointKey" IN (
-             SELECT w.id FROM "Ward" w
-              WHERE w.geom IS NOT NULL
-                AND (ST_Covers(w.geom, ST_SetSRID(ST_MakePoint(${origin.longitude}, ${origin.latitude}), 4326)::geography)
-                  OR ST_Covers(w.geom, ST_SetSRID(ST_MakePoint(${destination.longitude}, ${destination.latitude}), 4326)::geography)))`;
-      raining = (rain[0]?.mm ?? 0) >= RAIN_MM_PER_HOUR;
+      const conditions = await loadHazardConditions(hazards.map((h) => h.id));
+      hazards = hazards.map((h) => ({ ...h, conditions: conditions.get(h.id) }));
+    } catch {
+      // conditions are best-effort: assess on severity alone
+    }
+    let weather: TripWeather | null = null;
+    try {
+      weather = await loadTripWeather([origin, destination]);
     } catch {
       // no weather data: treat as dry
     }
@@ -159,7 +163,7 @@ export async function POST(req: NextRequest) {
       vehicle: selectedVehicle,
       beta: effectiveBeta,
       hazards,
-      raining,
+      weather,
       router: ({ avoid, maxAlternatives: alts }) =>
         calculateTomTomRoute({
           origin: origin as LatLngPoint,
@@ -177,7 +181,7 @@ export async function POST(req: NextRequest) {
     const rec = plan.routes[plan.recommendedIndex];
     if (rec && !plan.disabled && !plan.synthetic) {
       const closureIdsAvoided = hazards
-        .filter((h) => h.blockedShare === "full" && !rec.issues.some((i) => i.id === h.id))
+        .filter((h) => isRoadClosure(h.category, h.blockedShare) && !rec.issues.some((i) => i.id === h.id))
         .filter((h) => distanceToPolylineM(h.lat, h.lng, rec.coords) <= CLOSURE_CORRIDOR_METERS)
         .map((h) => h.id);
       const dedupeKey = createHash("sha256").update(`${auth.user.id}`).digest("hex").slice(0, 16);
@@ -207,6 +211,8 @@ export async function POST(req: NextRequest) {
         routeScore: r.score,
         hazardsCount: r.issues.filter((i) => i.serious).length,
         avoidedIds: r.avoidedIds,
+        labels: r.labels,
+        note: r.summary,
         // Every confirmed issue on the route, low priority included, most severe first.
         issues: r.issues.map((i) => ({
           id: i.id,
@@ -217,7 +223,9 @@ export async function POST(req: NextRequest) {
           lat: i.lat,
           lng: i.lng,
           title: i.title,
+          baseImpact: i.baseImpact,
           impact: i.impact,
+          factors: i.factors,
           serious: i.serious,
           closure: i.closure,
           unavoidable: i.unavoidable,
@@ -231,6 +239,7 @@ export async function POST(req: NextRequest) {
       })),
       selectedRouteIndex: plan.recommendedIndex >= 0 ? plan.recommendedIndex : null,
       fastestRouteIndex: plan.fastestIndex >= 0 ? plan.fastestIndex : null,
+      safestRouteIndex: plan.safestIndex >= 0 ? plan.safestIndex : null,
       explanation: plan.explanation,
       closuresAvoided: plan.closuresAvoided,
       detourSecondsPerSeriousHazard: plan.detourSecondsPerSeriousHazard,

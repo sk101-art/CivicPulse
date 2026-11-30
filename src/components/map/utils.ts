@@ -96,12 +96,22 @@ export interface RouteIssue {
   unavoidable?: boolean;
   /** What this hazard cost commuters over the last 7 days. */
   commuterImpact7d?: { tripsRerouted: number; minutesAdded: number; tripsPassed: number } | null;
+  /** Severity for this traveller before live conditions. */
+  baseImpact?: number;
+  /** Live conditions that made it worse now (rain, traffic, night…). */
+  factors?: Array<{ key: string; label: string; multiplier: number }>;
 }
+
+export type RouteLabel = "recommended" | "fastest" | "safest";
 
 export interface RouteContext {
   raining: boolean;
   night: boolean;
   trafficIncluded: boolean;
+  /** Heaviest rain along the trip, mm/h (recent rain included). */
+  rainMm?: number;
+  /** Hazards whose road is congested right now. */
+  congestedHazards?: number;
 }
 
 export interface RouteFetchResult {
@@ -115,9 +125,12 @@ export interface RouteFetchResult {
     issues?: RouteIssue[];
     delay?: number;
     avoidedIds?: string[];
+    labels?: RouteLabel[];
+    note?: string;
   }>;
   selectedRouteIndex?: number;
   fastestRouteIndex?: number;
+  safestRouteIndex?: number;
   context?: RouteContext;
   detourSecondsPerSeriousHazard?: number;
   explanation?: string;
@@ -186,9 +199,12 @@ export async function fetchAllRoutes(
       issues?: RouteIssue[];
       delay?: number;
       avoidedIds?: string[];
+      labels?: RouteLabel[];
+      note?: string;
     }>;
     selectedRouteIndex?: number | null;
     fastestRouteIndex?: number | null;
+    safestRouteIndex?: number | null;
     context?: RouteContext;
     detourSecondsPerSeriousHazard?: number;
     explanation?: string;
@@ -227,6 +243,8 @@ export async function fetchAllRoutes(
         issues: Array.isArray(r.issues) ? r.issues : [],
         delay: r.delay ?? 0,
         avoidedIds: Array.isArray(r.avoidedIds) ? r.avoidedIds : [],
+        labels: Array.isArray(r.labels) ? r.labels : [],
+        note: r.note ?? "",
       };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
@@ -235,6 +253,7 @@ export async function fetchAllRoutes(
     routes: validRoutes,
     selectedRouteIndex: parsed.selectedRouteIndex ?? 0,
     fastestRouteIndex: parsed.fastestRouteIndex ?? 0,
+    safestRouteIndex: parsed.safestRouteIndex ?? null,
     context: parsed.context,
     detourSecondsPerSeriousHazard: parsed.detourSecondsPerSeriousHazard,
     explanation: parsed.explanation,

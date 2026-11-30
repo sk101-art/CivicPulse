@@ -30,4 +30,8 @@ export interface RouteOption {
   delay?: number;
   /** Hazards on the fastest route that this one avoids. */
   avoidedIds?: string[];
+  /** Recommended / Fastest / Safest. */
+  labels?: import("./utils").RouteLabel[];
+  /** What this route trades, in one line. */
+  note?: string;
 }
