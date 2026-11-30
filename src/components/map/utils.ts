@@ -253,7 +253,7 @@ export async function fetchAllRoutes(
     routes: validRoutes,
     selectedRouteIndex: parsed.selectedRouteIndex ?? 0,
     fastestRouteIndex: parsed.fastestRouteIndex ?? 0,
-    safestRouteIndex: parsed.safestRouteIndex ?? null,
+    safestRouteIndex: parsed.safestRouteIndex ?? undefined,
     context: parsed.context,
     detourSecondsPerSeriousHazard: parsed.detourSecondsPerSeriousHazard,
     explanation: parsed.explanation,
