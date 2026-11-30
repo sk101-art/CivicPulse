@@ -2,7 +2,7 @@ import React from "react";
 import { Polyline, CircleMarker, Marker, Popup, Tooltip } from "react-leaflet";
 import { sourceIcon, destIcon } from "./utils";
 import { RouteOption } from "./types";
-import { routeColor, RouteHazard } from "./RoutePanel";
+import { routeColor, hazardColor, RouteHazard } from "./RoutePanel";
 
 export interface RouteLayerProps {
   source: [number, number] | null;
@@ -10,6 +10,8 @@ export interface RouteLayerProps {
   allRoutes: RouteOption[];
   selectedRouteIndex: number;
   hazards: RouteHazard[];
+  /** Hazards the selected route steers clear of: drawn as calm markers, no pulse. */
+  avoidedHazards?: RouteHazard[];
   pulse?: number;
   onSelectRoute?: (index: number) => void;
 }
@@ -24,6 +26,7 @@ export function RouteLayer({
   allRoutes,
   selectedRouteIndex,
   hazards,
+  avoidedHazards = [],
   pulse = 0,
   onSelectRoute,
 }: RouteLayerProps) {
@@ -66,27 +69,52 @@ export function RouteLayer({
         );
       })}
 
+      {avoidedHazards.map((h) => {
+        if (!Number.isFinite(h.latitude) || !Number.isFinite(h.longitude)) return null;
+        const ink = hazardColor(h);
+        return (
+          <CircleMarker
+            key={`av-${h.id}`}
+            center={[h.latitude, h.longitude]}
+            radius={7}
+            pathOptions={{ color: ink, weight: 2.5, fillColor: "#FFFFFF", fillOpacity: 0.95, dashArray: "3, 3" }}
+          >
+            <Tooltip direction="top" offset={[0, -6]}>
+              Avoided: {humanCategory(h.category)}
+              {h.title ? ` · ${h.title}` : ""}
+              {h.band ? ` (${humanCategory(h.band)})` : ""}
+            </Tooltip>
+          </CircleMarker>
+        );
+      })}
+
       {hazards.map((h) => {
         if (!Number.isFinite(h.latitude) || !Number.isFinite(h.longitude)) return null;
         const closed = h.blockedShare === "full";
-        const ink = closed ? "#8A3324" : "#B76F60";
+        const ink = hazardColor(h);
+        // Only issues worth a detour pulse; minor ones on the route are shown, quietly.
+        const loud = closed || h.serious || h.band === "CRITICAL";
         return (
           <React.Fragment key={`hz-${h.id}`}>
+            {loud && (
+              <CircleMarker
+                center={[h.latitude, h.longitude]}
+                radius={14 + 6 * pulseFactor}
+                interactive={false}
+                pathOptions={{ color: ink, weight: 1.5, opacity: 0.5 * (1 - pulseFactor) + 0.15, fillOpacity: 0.08, fillColor: ink }}
+              />
+            )}
             <CircleMarker
               center={[h.latitude, h.longitude]}
-              radius={14 + 6 * pulseFactor}
-              interactive={false}
-              pathOptions={{ color: ink, weight: 1.5, opacity: 0.5 * (1 - pulseFactor) + 0.15, fillOpacity: 0.08, fillColor: ink }}
-            />
-            <CircleMarker
-              center={[h.latitude, h.longitude]}
-              radius={8}
+              radius={loud ? 8 : 5.5}
               pathOptions={{ color: "#FFFFFF", weight: 2, fillColor: ink, fillOpacity: 1 }}
             >
               <Tooltip direction="top" offset={[0, -6]}>
                 {closed ? "Road closed — " : ""}
-                {h.title || humanCategory(h.category)}
-                {h.band ? ` (${humanCategory(h.band)})` : ""}
+                {humanCategory(h.category)}
+                {h.title ? ` · ${h.title}` : ""}
+                {h.band ? ` (${humanCategory(h.band)}${typeof h.priority === "number" ? `, priority ${Math.round(h.priority)}` : ""})` : ""}
+                {h.unavoidable ? " — at your start/destination" : ""}
               </Tooltip>
             </CircleMarker>
           </React.Fragment>

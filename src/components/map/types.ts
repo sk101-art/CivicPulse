@@ -24,6 +24,10 @@ export interface RouteOption {
   isDetour?: boolean;
   hazardCost?: number;
   routeScore?: number;
-  /** Confirmed issues the server matched onto this route's road segments. */
-  issues?: Array<{ id: string; category: string; band?: string; blockedShare?: string; lat: number; lng: number }>;
+  /** Every confirmed issue on this route, most severe first. */
+  issues?: import("./utils").RouteIssue[];
+  /** Seconds of live-traffic delay included in duration. */
+  delay?: number;
+  /** Hazards on the fastest route that this one avoids. */
+  avoidedIds?: string[];
 }

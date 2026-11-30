@@ -12,9 +12,6 @@ vi.mock("@/lib/external/tomtom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/external/tomtom")>()),
   calculateTomTomRoute: (...args: unknown[]) => calculateTomTomRoute(...args),
 }));
-vi.mock("@/lib/routing/matchSegments", () => ({
-  matchSegmentsToRoute: vi.fn().mockResolvedValue([]),
-}));
 
 import { NextRequest } from "next/server";
 import { getServerSession } from "next-auth/next";
@@ -22,7 +19,7 @@ import { Band, Category } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { POST as safeRoutePOST } from "@/app/api/routes/safe/route";
 import { googleMapsRouteUrl } from "@/components/map/RoutePanel";
-import { SCENARIOS, pickSegments, haversineM, type CandidateSegment } from "../../scripts/lib/highway-demo";
+import { SCENARIOS, ANCHORED_SCENARIOS, NHCE_ANCHOR, pickSegments, haversineM, type CandidateSegment } from "../../scripts/lib/highway-demo";
 import { formatDisplayId } from "@/lib/issues/displayId";
 
 function routeRequest(body: unknown) {
@@ -33,27 +30,19 @@ function routeRequest(body: unknown) {
   });
 }
 
-describe("safe-route API honours desk band overrides", () => {
+describe("safe-route API reroutes around confirmed hazards", () => {
   let findManySpy: { mockRestore: () => void } | null = null;
+  const STRAIGHT = { coords: [[12.99, 77.69], [12.995, 77.695]], distanceMeters: 1200, travelTimeSeconds: 180, trafficDelaySeconds: 40, travelMode: "motorcycle" };
+  const DETOUR = { coords: [[12.99, 77.69], [12.99, 77.695], [12.995, 77.695]], distanceMeters: 1500, travelTimeSeconds: 240, trafficDelaySeconds: 0, travelMode: "motorcycle" };
 
   beforeEach(() => {
     // Re-armed every test so no other test's mock reset can turn this into a 401.
     vi.mocked(getServerSession).mockResolvedValue(SESSION as never);
-    calculateTomTomRoute.mockResolvedValue({
-      routes: [
-        {
-          coords: [
-            [12.99, 77.69],
-            [12.995, 77.695],
-          ],
-          distanceMeters: 1200,
-          travelTimeSeconds: 180,
-          trafficDelaySeconds: 0,
-          travelMode: "motorcycle",
-        },
-      ],
+    // The router only finds the detour when asked to avoid something.
+    calculateTomTomRoute.mockImplementation(async (opts: { avoidAreas?: unknown[] }) => ({
+      routes: [opts.avoidAreas?.length ? DETOUR : STRAIGHT],
       cached: false,
-    });
+    }));
   });
 
   afterEach(() => {
@@ -62,7 +51,17 @@ describe("safe-route API honours desk band overrides", () => {
     calculateTomTomRoute.mockReset();
   });
 
-  it("asks for closures by effective band and avoids one the desk escalated to CRITICAL", async () => {
+  const post = (extra: Record<string, unknown> = {}) =>
+    safeRoutePOST(
+      routeRequest({
+        origin: { latitude: 12.99, longitude: 77.69 },
+        destination: { latitude: 12.995, longitude: 77.695 },
+        vehicle: "motorcycle",
+        ...extra,
+      })
+    );
+
+  it("avoids a full closure whatever its band, and reports the desk's effective band", async () => {
     const findMany = vi.spyOn(prisma.issue, "findMany");
     findManySpy = findMany;
     findMany.mockResolvedValue([
@@ -75,42 +74,61 @@ describe("safe-route API honours desk band overrides", () => {
         blockedShare: "full",
         lat: 12.9925,
         lng: 77.6925,
+        address: "Outer Ring Road (Demo)",
+        segment: null,
       },
     ] as never);
 
-    const res = await safeRoutePOST(
-      routeRequest({
-        origin: { latitude: 12.99, longitude: 77.69 },
-        destination: { latitude: 12.995, longitude: 77.695 },
-        vehicle: "motorcycle",
-      })
-    );
+    const res = await post();
     expect(res.status).toBe(200);
     const body = await res.json();
 
-    const where = findMany.mock.calls[0][0]?.where as Record<string, unknown>;
-    expect(where.blockedShare).toBe("full");
-    expect(where.OR).toEqual([
-      { bandOverride: Band.CRITICAL },
-      { bandOverride: null, band: Band.CRITICAL },
-    ]);
+    // Only confirmed issues reroute anyone.
+    const where = findMany.mock.calls[0][0]?.where as { status: { in: string[] } };
+    expect(where.status.in).toContain("CONFIRMED");
+    expect(where.status.in).not.toContain("OPEN");
 
-    const routerArgs = calculateTomTomRoute.mock.calls[0][0] as { avoidAreas?: unknown[] };
-    expect(routerArgs.avoidAreas).toHaveLength(1);
+    const firstCall = calculateTomTomRoute.mock.calls[0][0] as { avoidAreas?: unknown[]; traffic?: boolean };
+    expect(firstCall.avoidAreas).toHaveLength(1);
+    expect(firstCall.traffic).toBe(true);
     expect(body.closuresAvoided).toBe(1);
+    expect(body.routes[body.selectedRouteIndex].duration).toBe(240);
     expect(Array.isArray(body.routes[0].issues)).toBe(true);
   });
 
-  it("reports no avoided closures when none are confirmed", async () => {
+  it("detours around a critical pothole that is not a closure, and lists it on the fast route", async () => {
+    const findMany = vi.spyOn(prisma.issue, "findMany");
+    findManySpy = findMany;
+    findMany.mockResolvedValue([
+      {
+        id: "pothole-1",
+        category: Category.POTHOLES,
+        priority: 88,
+        band: Band.HIGH,
+        bandOverride: Band.CRITICAL,
+        blockedShare: "partial",
+        lat: 12.9925,
+        lng: 77.6925,
+        address: null,
+        segment: { name: "Outer Ring Road" },
+      },
+    ] as never);
+
+    const body = await (await post({ beta: 0.15 })).json();
+    expect(calculateTomTomRoute).toHaveBeenCalledTimes(2);
+    const rec = body.routes[body.selectedRouteIndex];
+    expect(rec.duration).toBe(240);
+    expect(rec.avoidedIds).toEqual(["pothole-1"]);
+    const fast = body.routes[body.fastestRouteIndex];
+    expect(fast.issues[0]).toMatchObject({ id: "pothole-1", band: "CRITICAL", title: "Outer Ring Road", serious: true });
+    expect(body.explanation).toMatch(/Avoids a critical pothole/);
+  });
+
+  it("asks for no avoid areas when the corridor is clear", async () => {
     const findMany = vi.spyOn(prisma.issue, "findMany");
     findManySpy = findMany;
     findMany.mockResolvedValue([] as never);
-    const res = await safeRoutePOST(
-      routeRequest({
-        origin: { latitude: 12.99, longitude: 77.69 },
-        destination: { latitude: 12.995, longitude: 77.695 },
-      })
-    );
+    const res = await post();
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.closuresAvoided).toBe(0);
@@ -151,13 +169,22 @@ describe("highway demo scenario", () => {
 
   it("only uses categories that have a real demo photo", async () => {
     const { demoPhotoForCategory } = await import("../../prisma/seed-evidence");
-    for (const s of SCENARIOS) expect(demoPhotoForCategory(s.category)).not.toMatch(/photo-missing/);
+    for (const s of [...SCENARIOS, ...ANCHORED_SCENARIOS]) expect(demoPhotoForCategory(s.category)).not.toMatch(/photo-missing/);
+  });
+
+  it("pins a critical, passable hazard on ORR at New Horizon College, plus a low-priority one", () => {
+    const [crater, low] = ANCHORED_SCENARIOS;
+    expect(crater).toMatchObject({ band: Band.CRITICAL, blocked: "partial", category: Category.POTHOLES });
+    expect(crater.roadClasses).not.toContain("secondary"); // snaps to the highway, not a side street
+    expect(low.band).toBe(Band.LOW);
+    // Kadubeesanahalli, on the Outer Ring Road
+    expect(haversineM(NHCE_ANCHOR.lat, NHCE_ANCHOR.lng, 12.9346, 77.6942)).toBeLessThan(300);
   });
 
   it("uses unique ids that display as memorable CP numbers", () => {
-    const ids = SCENARIOS.map((s) => `seed-hwy-${s.n}`);
+    const ids = [...SCENARIOS, ...ANCHORED_SCENARIOS].map((s) => `seed-hwy-${s.n}`);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.map(formatDisplayId)).toEqual(SCENARIOS.map((s) => `CP-${s.n}`));
+    expect(ids.map(formatDisplayId)).toEqual([...SCENARIOS, ...ANCHORED_SCENARIOS].map((s) => `CP-${s.n}`));
   });
 
   it("spans several crew skills so multi-crew planning has something to split", () => {

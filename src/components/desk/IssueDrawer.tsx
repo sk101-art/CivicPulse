@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
+import { CommuterImpactCard } from './CommuterImpactCard';
 import { createPortal } from 'react-dom';
 import {
   X, AlertTriangle, Loader2, Camera, Sparkles, Shield, Users, CheckCircle2, ImageOff,
@@ -793,6 +794,7 @@ export function IssueDrawer({
                     </div>
                   </section>
                 )}
+                {!awaitingReview && <CommuterImpactCard issueId={issue.id} />}
                 <div className="bg-[#FFFFFF] rounded-2xl p-5 border border-[#DDDCD3] shadow-[0_4px_16px_rgba(41,55,50,0.04)] space-y-4">
                   <div className={claimPhotoUrl ? 'grid grid-cols-2 gap-2' : ''}>
                     <div className="relative w-full h-48 rounded-xl overflow-hidden border border-[#DDDCD3] bg-[#E9ECE6]">

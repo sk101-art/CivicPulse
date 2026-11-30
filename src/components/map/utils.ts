@@ -77,14 +77,31 @@ export function pointToPolyDist(
   return min;
 }
 
-/** A confirmed issue the server matched onto a route's road segments. */
+/** A confirmed issue on a route (every one, low priority included), most severe first. */
 export interface RouteIssue {
   id: string;
   category: string;
   band?: string;
+  priority?: number;
   blockedShare?: string;
   lat: number;
   lng: number;
+  title?: string | null;
+  /** Severity for this traveller now (priority × vehicle × rain/night). */
+  impact?: number;
+  /** Worth a detour at the current setting. */
+  serious?: boolean;
+  closure?: boolean;
+  /** At the start or destination: no route can avoid it. */
+  unavoidable?: boolean;
+  /** What this hazard cost commuters over the last 7 days. */
+  commuterImpact7d?: { tripsRerouted: number; minutesAdded: number; tripsPassed: number } | null;
+}
+
+export interface RouteContext {
+  raining: boolean;
+  night: boolean;
+  trafficIncluded: boolean;
 }
 
 export interface RouteFetchResult {
@@ -96,8 +113,13 @@ export interface RouteFetchResult {
     routeScore?: number;
     hazardsCount?: number;
     issues?: RouteIssue[];
+    delay?: number;
+    avoidedIds?: string[];
   }>;
   selectedRouteIndex?: number;
+  fastestRouteIndex?: number;
+  context?: RouteContext;
+  detourSecondsPerSeriousHazard?: number;
   explanation?: string;
   disabled?: boolean;
   /** Full closures the router was told to avoid outright. */
@@ -162,8 +184,13 @@ export async function fetchAllRoutes(
       routeScore?: number;
       hazardsCount?: number;
       issues?: RouteIssue[];
+      delay?: number;
+      avoidedIds?: string[];
     }>;
     selectedRouteIndex?: number | null;
+    fastestRouteIndex?: number | null;
+    context?: RouteContext;
+    detourSecondsPerSeriousHazard?: number;
     explanation?: string;
     disabled?: boolean;
     closuresAvoided?: number;
@@ -198,6 +225,8 @@ export async function fetchAllRoutes(
         routeScore: r.routeScore,
         hazardsCount: r.hazardsCount,
         issues: Array.isArray(r.issues) ? r.issues : [],
+        delay: r.delay ?? 0,
+        avoidedIds: Array.isArray(r.avoidedIds) ? r.avoidedIds : [],
       };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
@@ -205,6 +234,9 @@ export async function fetchAllRoutes(
   return {
     routes: validRoutes,
     selectedRouteIndex: parsed.selectedRouteIndex ?? 0,
+    fastestRouteIndex: parsed.fastestRouteIndex ?? 0,
+    context: parsed.context,
+    detourSecondsPerSeriousHazard: parsed.detourSecondsPerSeriousHazard,
     explanation: parsed.explanation,
     disabled: parsed.disabled,
     closuresAvoided: parsed.closuresAvoided ?? 0,

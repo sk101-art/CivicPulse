@@ -95,6 +95,52 @@ export const SCENARIOS: Scenario[] = [
   },
 ];
 
+/**
+ * Issues pinned to a real place rather than to whichever highway the ward has, so the demo can be
+ * driven past landmarks. Each is snapped onto the nearest major road to its anchor (within
+ * `radiusM`), exactly on the line, so routes along that road really pass through it.
+ */
+export interface AnchoredScenario extends Scenario {
+  anchor: { lat: number; lng: number; label: string };
+  radiusM: number;
+  /** Road classes to snap to, biggest first. */
+  roadClasses: readonly string[];
+  /** Keep at least this far from other anchored issues (metres). */
+  minGapM?: number;
+}
+
+/** Outer Ring Road at New Horizon College of Engineering, Kadubeesanahalli (Marathahalli side). */
+export const NHCE_ANCHOR = { lat: 12.9345, lng: 77.694, label: "New Horizon College of Engineering, ORR" };
+
+export const ANCHORED_SCENARIOS: AnchoredScenario[] = [
+  {
+    n: 9109,
+    category: Category.POTHOLES,
+    band: Band.CRITICAL,
+    blocked: "partial",
+    title: "Deep crater across two lanes near New Horizon College",
+    note: "Crater about 30 cm deep spanning two lanes of the Outer Ring Road outside New Horizon College. Two-wheelers braking hard and swerving; one fall reported this morning.",
+    hoursAgo: 4,
+    slaHoursLeft: 6,
+    anchor: NHCE_ANCHOR,
+    radiusM: 600,
+    roadClasses: ["motorway", "trunk", "primary"],
+  },
+  {
+    n: 9110,
+    category: Category.TRAFFIC_SIGNS,
+    band: Band.LOW,
+    blocked: "none",
+    title: "Faded lane markings and a bent sign board",
+    note: "Lane markings worn away for about 100 m and a direction sign bent towards the road. Low risk, but confusing at night.",
+    hoursAgo: 40,
+    anchor: NHCE_ANCHOR,
+    radiusM: 900,
+    roadClasses: ["motorway", "trunk", "primary", "secondary"],
+    minGapM: 250,
+  },
+];
+
 export const PRIORITY_FOR_BAND: Record<Band, number> = {
   [Band.CRITICAL]: 92,
   [Band.HIGH]: 74,
