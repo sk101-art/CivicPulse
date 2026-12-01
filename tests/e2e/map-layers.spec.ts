@@ -30,30 +30,33 @@ test.describe("T46: Map Layers Acceptance E2E", () => {
     await expect(map).toBeVisible({ timeout: 10000 });
 
     // Open Layer Control dropdown
-    const layerBtn = page.locator('button[aria-label="Map Layers"]');
+    const layerBtn = page.locator('button[aria-label="Map layers"]');
     await expect(layerBtn).toBeVisible({ timeout: 5000 });
     await layerBtn.click();
 
     // Verify dropdown overlay options are rendered
-    await expect(page.getByText("Map Overlays")).toBeVisible();
-    await expect(page.getByText("Issues (Bands)")).toBeVisible();
-    await expect(page.getByText("Live Traffic")).toBeVisible();
+    await expect(page.getByText("Map overlays")).toBeVisible();
+    await expect(page.getByText("Reported issues")).toBeVisible();
+    await expect(page.getByText("Live traffic")).toBeVisible();
 
     // Toggle Live Traffic ON
-    const trafficCheckbox = page.locator('input[type="checkbox"]').nth(1);
-    await trafficCheckbox.check();
+    const trafficSwitch = page.getByRole("switch", { name: "Live traffic" });
+    await trafficSwitch.click();
+    await expect(trafficSwitch).toHaveAttribute("aria-checked", "true");
     await page.waitForTimeout(500);
 
     // Verify keys-later notice or traffic flow mounts without errors
     expect(consoleErrors.filter((e) => !e.includes("no-img-element"))).toHaveLength(0);
 
     // Toggle Issues Layer OFF
-    const issuesCheckbox = page.locator('input[type="checkbox"]').nth(0);
-    await issuesCheckbox.uncheck();
+    const issuesSwitch = page.getByRole("switch", { name: "Reported issues" });
+    await issuesSwitch.click();
+    await expect(issuesSwitch).toHaveAttribute("aria-checked", "false");
     await page.waitForTimeout(500);
 
     // Toggle Issues Layer back ON
-    await issuesCheckbox.check();
+    await issuesSwitch.click();
+    await expect(issuesSwitch).toHaveAttribute("aria-checked", "true");
     await page.waitForTimeout(500);
 
     // Ensure zero console errors occurred throughout layer toggling

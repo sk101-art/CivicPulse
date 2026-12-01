@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState, useSyncExternalStore } from "react";
 import { PlacementMode, RouteOption } from "./types";
 import {
   Navigation,
@@ -21,8 +21,26 @@ import {
   Moon,
   Activity,
   CheckCircle2,
+  Route as RouteIcon,
 } from "lucide-react";
 import type { RouteContext } from "./utils";
+
+/** Phones get a bottom sheet instead of a side card (the map is client-only, so no SSR flash). */
+const MOBILE_QUERY = "(max-width: 767px)";
+function useIsMobile(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia(MOBILE_QUERY);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(MOBILE_QUERY).matches,
+    () => false
+  );
+}
+
+type SheetState = "min" | "peek" | "full";
+const SHEET_ORDER: SheetState[] = ["min", "peek", "full"];
 
 export type VehicleMode = "motorcycle" | "car" | "pedestrian" | "wheelchair";
 
@@ -202,6 +220,22 @@ export function RoutePanel({
 }: RoutePanelProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [showAllIssues, setShowAllIssues] = useState(false);
+  const isMobile = useIsMobile();
+  const [sheet, setSheet] = useState<SheetState>("full");
+  const dragStartY = useRef<number | null>(null);
+  const picking = mode === "source" || mode === "destination";
+  // While a point is being picked the sheet gets out of the way so the whole map is tappable.
+  const sheetState: SheetState = picking ? "min" : sheet;
+  const stepSheet = (dir: 1 | -1) => {
+    if (picking) setMode(null);
+    const i = SHEET_ORDER.indexOf(sheetState);
+    setSheet(SHEET_ORDER[Math.max(0, Math.min(SHEET_ORDER.length - 1, i + dir))]);
+  };
+  const optimize = () => {
+    onOptimize();
+    // Show routes and map together: half sheet.
+    if (isMobile) setSheet("peek");
+  };
   const canRoute = Boolean(source && destination) && !loading;
   const selected = allRoutes[selectedRouteIndex];
   const fastestIndex =
@@ -213,7 +247,7 @@ export function RoutePanel({
   return (
     <>
       {/* Placement hint: bottom-centre so it clears the tile notice at the top */}
-      {(mode === "source" || mode === "destination") && (
+      {picking && !isMobile && (
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[1001] pointer-events-auto">
           <div className="flex items-center gap-3 rounded-2xl border border-[#DDDCD3] bg-white px-4 py-2.5 shadow-[0_8px_30px_rgba(41,55,50,0.18)]">
             <span
@@ -235,29 +269,9 @@ export function RoutePanel({
         </div>
       )}
 
-      {/* Sized to the map, stopping above the zoom controls; only the card itself takes clicks. */}
-      <div className="pointer-events-none absolute bottom-24 left-4 top-4 z-[1000] flex w-[22rem] max-w-[calc(100%-32px)] flex-col">
-        <div className="pointer-events-auto flex max-h-full flex-col overflow-hidden rounded-2xl border border-[#DDDCD3] bg-white shadow-[0_8px_30px_rgba(41,55,50,0.12)]">
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            className="flex items-center justify-between border-b border-[#DDDCD3]/70 px-5 py-3.5 text-left"
-            aria-expanded={!collapsed}
-          >
-            <span>
-              <span className="block font-display text-base font-bold text-[#293732]">Plan a safe route</span>
-              <span className="block text-[11px] text-[#65736B]">
-                Avoids confirmed potholes, flooding and closures
-              </span>
-            </span>
-            {collapsed ? (
-              <ChevronDown className="h-4 w-4 text-[#65736B]" />
-            ) : (
-              <ChevronUp className="h-4 w-4 text-[#65736B]" />
-            )}
-          </button>
-
-          {!collapsed && (
+      {/* The route planner itself, shared by the desktop card and the phone sheet. */}
+      {(() => {
+        const panelBody = (
             <div className="space-y-4 overflow-y-auto px-5 py-4">
               {/* 1. Points */}
               <section className="space-y-2">
@@ -361,7 +375,7 @@ export function RoutePanel({
 
               <button
                 type="button"
-                onClick={onOptimize}
+                onClick={optimize}
                 disabled={!canRoute}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#355858] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_2px_8px_rgba(53,88,88,0.3)] transition-colors hover:bg-[#293732] disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -599,9 +613,116 @@ export function RoutePanel({
                 </section>
               )}
             </div>
-          )}
+        );
+
+        if (!isMobile) {
+          // Sized to the map, stopping above the zoom controls; only the card itself takes clicks.
+          return (
+      <div className="pointer-events-none absolute bottom-24 left-4 top-4 z-[1000] flex w-[22rem] max-w-[calc(100%-32px)] flex-col">
+        <div className="pointer-events-auto flex max-h-full flex-col overflow-hidden rounded-2xl border border-[#DDDCD3] bg-white shadow-[0_8px_30px_rgba(41,55,50,0.12)]">
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="flex items-center justify-between border-b border-[#DDDCD3]/70 px-5 py-3.5 text-left"
+            aria-expanded={!collapsed}
+          >
+            <span>
+              <span className="block font-display text-base font-bold text-[#293732]">Plan a safe route</span>
+              <span className="block text-[11px] text-[#65736B]">
+                Avoids confirmed potholes, flooding and closures
+              </span>
+            </span>
+            {collapsed ? (
+              <ChevronDown className="h-4 w-4 text-[#65736B]" />
+            ) : (
+              <ChevronUp className="h-4 w-4 text-[#65736B]" />
+            )}
+          </button>
+
+          {!collapsed && panelBody}
         </div>
       </div>
+          );
+        }
+
+        const sel = allRoutes[selectedRouteIndex];
+        const selCount = sel ? sel.issues?.length ?? sel.hazards : 0;
+        const barTitle = picking
+          ? `Tap the map to set your ${mode === "source" ? "start" : "destination"}`
+          : sel
+          ? `Route ${String.fromCharCode(65 + selectedRouteIndex)} · ${formatMin(sel.duration)} · ${
+              selCount === 0 ? "no issues" : `${selCount} issue${selCount === 1 ? "" : "s"}`
+            }`
+          : "Plan a safe route";
+        return (
+          <div className="pointer-events-none absolute inset-0 z-[1000] flex flex-col justify-end px-2 pb-2 pt-14">
+            <div
+              className={`pointer-events-auto flex flex-col overflow-hidden rounded-3xl border border-[#DDDCD3] bg-white shadow-[0_-6px_30px_rgba(41,55,50,0.16)] ${
+                sheetState === "full" ? "max-h-[88%]" : sheetState === "peek" ? "max-h-[48%]" : ""
+              }`}
+            >
+              <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={sheetState !== "min"}
+                aria-label={sheetState === "min" ? "Show route planner" : "Resize route planner"}
+                onClick={() => {
+                  if (!picking) stepSheet(sheetState === "full" ? -1 : 1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") stepSheet(sheetState === "full" ? -1 : 1);
+                }}
+                onTouchStart={(e) => {
+                  dragStartY.current = e.touches[0].clientY;
+                }}
+                onTouchEnd={(e) => {
+                  const start = dragStartY.current;
+                  dragStartY.current = null;
+                  if (start == null) return;
+                  const dy = e.changedTouches[0].clientY - start;
+                  if (dy < -36) stepSheet(1);
+                  else if (dy > 36) stepSheet(-1);
+                }}
+                className="shrink-0 touch-none select-none px-4 pb-2.5 pt-2"
+              >
+                <span className="mx-auto mb-2 block h-1.5 w-10 rounded-full bg-[#DDDCD3]" />
+                <span className="flex items-center gap-2.5">
+                  {picking ? (
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full"
+                      style={{ background: mode === "source" ? "#537C60" : "#B76F60" }}
+                    />
+                  ) : (
+                    <RouteIcon className="h-4 w-4 shrink-0 text-[#355858]" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#293732]">{barTitle}</span>
+                  {picking ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMode(null);
+                      }}
+                      className="rounded-lg px-2 py-1 text-xs font-semibold text-[#65736B] active:bg-[#E9ECE6]"
+                    >
+                      Cancel
+                    </button>
+                  ) : sheetState === "full" ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-[#65736B]" />
+                  ) : (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-[#65736B]" />
+                  )}
+                </span>
+              </div>
+              {sheetState !== "min" && (
+                <div className="flex min-h-0 flex-col overflow-y-auto overscroll-contain border-t border-[#DDDCD3]/70">
+                  {panelBody}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {loading && (
         <div className="absolute inset-0 z-[999] flex items-center justify-center bg-white/40 backdrop-blur-[2px]">

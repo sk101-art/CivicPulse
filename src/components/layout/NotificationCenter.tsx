@@ -249,7 +249,7 @@ export function NotificationCenter({ className = '' }: NotificationCenterProps) 
         <div
           role="dialog"
           aria-label="Notification Centre"
-          className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#DDDCD3] rounded-2xl shadow-[0_16px_36px_rgba(41,55,50,0.18),0_4px_12px_rgba(41,55,50,0.08),inset_0_1px_0_rgba(255,255,255,1)] z-[1200] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          className="fixed left-3 right-3 top-[64px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 bg-white border border-[#DDDCD3] rounded-2xl shadow-[0_16px_36px_rgba(41,55,50,0.18),0_4px_12px_rgba(41,55,50,0.08),inset_0_1px_0_rgba(255,255,255,1)] z-[1200] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         >
           {/* Popover Header */}
           <div className="p-3.5 bg-[#FAF9F5] border-b border-[#DDDCD3] flex items-center justify-between">

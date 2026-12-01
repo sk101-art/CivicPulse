@@ -343,7 +343,7 @@ export function GeoContextSelector({ className = '' }: GeoContextSelectorProps) 
         aria-haspopup="dialog"
         title="Change geographical context"
         data-testid="geo-context-trigger"
-        className="group relative flex items-center gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 bg-white hover:bg-[#FAF9F5] active:bg-[#F3F2EB] border border-[#DDDCD3] rounded-2xl shadow-[0_2px_6px_rgba(41,55,50,0.06),0_1px_2px_rgba(41,55,50,0.03),inset_0_1px_0_rgba(255,255,255,1)] hover:border-[#C2D7D1] transition-all duration-150 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-[#527B7A]/30"
+        className="group relative flex max-w-full items-center gap-2 px-2.5 py-1.5 sm:px-3.5 sm:py-2 bg-white hover:bg-[#FAF9F5] active:bg-[#F3F2EB] border border-[#DDDCD3] rounded-2xl shadow-[0_2px_6px_rgba(41,55,50,0.06),0_1px_2px_rgba(41,55,50,0.03),inset_0_1px_0_rgba(255,255,255,1)] hover:border-[#C2D7D1] transition-all duration-150 cursor-pointer text-left focus:outline-none focus:ring-2 focus:ring-[#527B7A]/30"
       >
         <div className="w-6 h-6 rounded-lg bg-[#E5E9E3] border border-[#DDDCD3]/60 flex items-center justify-center shrink-0 text-[#527B7A] group-hover:bg-[#D4E3DF] transition-colors">
           {isDetecting ? (
@@ -385,7 +385,7 @@ export function GeoContextSelector({ className = '' }: GeoContextSelectorProps) 
                 {currentWard?.wardLabel || 'Ward'}
               </span>
               {currentWard?.name && (
-                <span className="text-[11px] text-[#65736B] font-medium truncate max-w-[110px] sm:max-w-[155px]">
+                <span className="hidden min-[400px]:inline text-[11px] text-[#65736B] font-medium truncate max-w-[110px] sm:max-w-[155px]">
                   · {currentWard.name}
                 </span>
               )}
@@ -415,7 +415,8 @@ export function GeoContextSelector({ className = '' }: GeoContextSelectorProps) 
           role="dialog"
           aria-label="Geographical Context"
           onKeyDown={(e) => handleSelectorKeyDown(e, false)}
-          className="absolute right-0 mt-2 w-[22rem] sm:w-[26rem] bg-white border border-[#DDDCD3] rounded-2xl shadow-[0_16px_36px_rgba(41,55,50,0.18),0_4px_12px_rgba(41,55,50,0.08),inset_0_1px_0_rgba(255,255,255,1)] z-[1200] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+          // Phones: pinned to the screen edges under the header, so it never runs off-screen.
+          className="fixed left-3 right-3 top-[64px] max-h-[calc(100dvh-160px)] overflow-y-auto sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:max-h-none sm:w-[26rem] bg-white border border-[#DDDCD3] rounded-2xl shadow-[0_16px_36px_rgba(41,55,50,0.18),0_4px_12px_rgba(41,55,50,0.08),inset_0_1px_0_rgba(255,255,255,1)] z-[1200] sm:overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         >
           {/* Header & Current Selection */}
           <div className="p-3.5 bg-[#FAF9F5] border-b border-[#DDDCD3] space-y-2.5">

@@ -479,7 +479,7 @@ export function IssuesNearMeMap({ initialIssues }: IssuesNearMeMapProps) {
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#355858] text-white shadow-xs cursor-default"
         >
           <MapIcon className="w-3.5 h-3.5" />
-          <span>Map</span>
+          <span className="hidden sm:inline">Map</span>
         </button>
         <button
           type="button"
@@ -488,7 +488,7 @@ export function IssuesNearMeMap({ initialIssues }: IssuesNearMeMapProps) {
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[#65736B] hover:text-[#293732] transition-colors cursor-pointer"
         >
           <ListIcon className="w-3.5 h-3.5" />
-          <span>List</span>
+          <span className="hidden sm:inline">List</span>
         </button>
       </div>
       {/* Missing Ward Geometry Banner */}
@@ -602,10 +602,12 @@ export function IssuesNearMeMap({ initialIssues }: IssuesNearMeMapProps) {
           onClick={() => setSidebarOpen(true)}
           title="Open Ward Issues Panel"
           aria-label="Open Ward Issues Panel"
-          className="absolute top-4 left-4 z-[1000] px-4 py-2.5 rounded-2xl bg-white/95 backdrop-blur-md border border-[#DDDCD3] shadow-[0_4px_16px_rgba(41,55,50,0.12)] flex items-center gap-2.5 text-xs font-semibold text-[#293732] hover:bg-[#FAF9F5] transition-all cursor-pointer select-none"
+          className="absolute top-4 left-3 sm:left-4 z-[1000] px-3 sm:px-4 py-2.5 rounded-2xl bg-white/95 backdrop-blur-md border border-[#DDDCD3] shadow-[0_4px_16px_rgba(41,55,50,0.12)] flex items-center gap-2.5 text-xs font-semibold text-[#293732] hover:bg-[#FAF9F5] transition-all cursor-pointer select-none"
         >
           <SlidersHorizontal className="w-4 h-4 text-[#527B7A]" />
-          <span>{currentWard?.wardLabel || 'Ward'} Issues ({filteredIssues.length})</span>
+          <span>
+            <span className="hidden min-[420px]:inline">{currentWard?.wardLabel || 'Ward'} </span>Issues ({filteredIssues.length})
+          </span>
           <ChevronRight className="w-3.5 h-3.5 text-[#929B92]" />
         </button>
       )}
@@ -613,7 +615,7 @@ export function IssuesNearMeMap({ initialIssues }: IssuesNearMeMapProps) {
       {/* Left Floating Issue Exploration Drawer */}
       <div
         data-testid="ward-issues-drawer"
-        className={`absolute top-4 bottom-24 left-4 z-[1000] w-80 sm:w-96 bg-white/95 backdrop-blur-md rounded-3xl border border-[#DDDCD3] shadow-[0_16px_36px_rgba(41,55,50,0.12),0_4px_12px_rgba(41,55,50,0.06)] flex flex-col transition-all duration-300 ${
+        className={`absolute top-3 bottom-20 left-2 right-2 sm:top-4 sm:bottom-24 sm:left-4 sm:right-auto z-[1000] sm:w-96 bg-white/95 backdrop-blur-md rounded-3xl border border-[#DDDCD3] shadow-[0_16px_36px_rgba(41,55,50,0.12),0_4px_12px_rgba(41,55,50,0.06)] flex flex-col transition-all duration-300 ${
           sidebarOpen
             ? 'translate-x-0 opacity-100 pointer-events-auto'
             : '-translate-x-[calc(100%+24px)] opacity-0 pointer-events-none'

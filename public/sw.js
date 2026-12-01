@@ -1,11 +1,12 @@
 // CivicPulse Service Worker v3
-const CACHE_NAME = 'civicpulse-v2-shell-v3';
+const CACHE_NAME = 'civicpulse-v2-shell-v4';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',
   // The offline report form: plain HTML + JS, so it opens with no network at all.
   '/offline-report.html',
   '/offline-report.js',
+  '/icons/icon.svg',
   '/manifest.json',
   '/favicon.ico',
   '/icons/icon-192x192.png',
