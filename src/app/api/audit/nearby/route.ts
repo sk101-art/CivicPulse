@@ -169,12 +169,12 @@ export async function GET(req: Request) {
 
     const now = new Date();
 
-    // Ensure every CLAIMED_FIXED issue with actual CLAIM_FIX evidence has an open public AuditTask
-    // so eligible citizens can always discover and verify it in Nearby or Explore by Ward.
+    // Ensure every CLAIMED_FIXED issue has an open public AuditTask so eligible citizens can always
+    // discover and verify it. A claim without a repair photo needs citizen eyes the most, so the
+    // photo is not required here (it is shown when present).
     const unindexedClaimed = await prisma.issue.findMany({
       where: {
         status: Status.CLAIMED_FIXED,
-        reports: { some: { role: EvidenceRole.CLAIM_FIX } },
         ...(targetWardIds ? { wardId: { in: targetWardIds } } : {}),
         ...(postgisNearbyIssueIds ? { id: { in: postgisNearbyIssueIds } } : {}),
         auditTasks: {
@@ -212,7 +212,6 @@ export async function GET(req: Request) {
         OR: [{ assigneeId: auth.user.id }, { assigneeId: null }],
         issue: {
           status: Status.CLAIMED_FIXED,
-          reports: { some: { role: EvidenceRole.CLAIM_FIX } },
           ...(targetWardIds ? { wardId: { in: targetWardIds } } : {}),
           ...(postgisNearbyIssueIds ? { id: { in: postgisNearbyIssueIds } } : {}),
         },
@@ -262,6 +261,9 @@ export async function GET(req: Request) {
 
     const seenIssues = new Set<string>();
     const availableTasks = [];
+    const hidden = { ownReports: 0, alreadyVerified: 0, outsideRadius: 0 };
+    const hiddenIssues = new Set<string>();
+    let nearestOutsideM: number | null = null;
 
     for (const t of openTasks) {
       const iss = t.issue;
@@ -271,7 +273,11 @@ export async function GET(req: Request) {
       const isReporter = iss.reports.some(
         (r) => r.role === EvidenceRole.REPORT && r.userId === auth.user.id
       );
-      if (isReporter) continue;
+      if (isReporter) {
+        if (!hiddenIssues.has(iss.id)) hidden.ownReports++;
+        hiddenIssues.add(iss.id);
+        continue;
+      }
 
       // Exclude tasks the user has already voted on in this round
       const roundStartMs = (iss.repairClaimedAt ?? iss.createdAt).getTime();
@@ -281,13 +287,22 @@ export async function GET(req: Request) {
           v.task.kind === t.kind &&
           v.createdAt.getTime() >= roundStartMs
       );
-      if (alreadyVotedThisRound) continue;
+      if (alreadyVotedThisRound) {
+        if (!hiddenIssues.has(iss.id)) hidden.alreadyVerified++;
+        hiddenIssues.add(iss.id);
+        continue;
+      }
 
       const validCoords = Number.isFinite(iss.lat) && Number.isFinite(iss.lng);
       let distanceM: number | null = null;
       if (hasCoords && validCoords) {
         distanceM = Math.round(haversineDistanceM(lat!, lng!, iss.lat, iss.lng));
-        if (!targetWardIds && distanceM > radiusM) continue;
+        if (!targetWardIds && distanceM > radiusM) {
+          if (!hiddenIssues.has(iss.id)) hidden.outsideRadius++;
+          hiddenIssues.add(iss.id);
+          nearestOutsideM = nearestOutsideM == null ? distanceM : Math.min(nearestOutsideM, distanceM);
+          continue;
+        }
       } else if (hasCoords && !targetWardIds && !validCoords) {
         continue;
       }
@@ -322,6 +337,25 @@ export async function GET(req: Request) {
       });
     }
 
+    // Nothing in range: say how far the nearest repair someone else reported is.
+    if (availableTasks.length === 0 && hasCoords && !targetWardIds) {
+      try {
+        const near = await prisma.$queryRaw<Array<{ m: number | null }>>`
+          SELECT min(ST_Distance(i.geom, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography)) AS m
+            FROM "Issue" i
+           WHERE i.status = 'CLAIMED_FIXED'::"Status"
+             AND i.geom IS NOT NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM "Report" r
+                WHERE r."issueId" = i.id AND r.role = 'REPORT'::"EvidenceRole" AND r."userId" = ${auth.user.id}
+             )`;
+        const m = near[0]?.m;
+        if (m != null && m > radiusM) nearestOutsideM = Math.round(Number(m));
+      } catch {
+        // diagnostics only
+      }
+    }
+
     if (hasCoords) {
       availableTasks.sort((a, b) => (a.distanceM ?? 9999999) - (b.distanceM ?? 9999999));
     }
@@ -331,6 +365,8 @@ export async function GET(req: Request) {
         eligible: true,
         tasks: availableTasks,
         submissions: mySubmissions,
+        hidden,
+        nearestOutsideM,
       },
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );

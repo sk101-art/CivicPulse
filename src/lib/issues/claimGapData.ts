@@ -63,6 +63,8 @@ export interface ClaimIssueItem {
   outcome: "FIXED" | "NOT_FIXED" | "REOPENED" | "PENDING";
   disputeReason: string | null;
   reopenReason: string | null;
+  /** Earlier repair claims on this issue that citizens disputed or that failed in warranty. */
+  earlierFailedRounds: number;
   updatedAt: string;
   timeline: ClaimIssueTimelineItem[];
 }
@@ -73,7 +75,12 @@ export interface ClaimGapSummary {
   disputed: number;
   reopened: number;
   awaitingVerification: number;
+  /** disputed + reopened, as a % of claims citizens have judged (verified + disputed + reopened). */
   claimGapRate: number;
+  /** Claims citizens have judged. */
+  resolved: number;
+  /** Earlier false claims on issues that were later re-claimed. */
+  earlierFailedClaims: number;
 }
 
 function formatIssueCode(id: string): string {
@@ -108,7 +115,7 @@ export async function loadClaimGapData(
           actions: {
             some: {
               action: {
-                in: ["CLAIM_FIX", "VERIFY_FIX", "DISPUTE_FIX", "REOPEN", "REOPEN_IN_WARRANTY"],
+                in: ["CLAIM_FIX", "VERIFY_FIX", "DISPUTE_FIX", "REOPEN_IN_WARRANTY"],
               },
             },
           },
@@ -122,7 +129,7 @@ export async function loadClaimGapData(
           actions: {
             some: {
               action: {
-                in: ["CLAIM_FIX", "VERIFY_FIX", "DISPUTE_FIX", "REOPEN", "REOPEN_IN_WARRANTY"],
+                in: ["CLAIM_FIX", "VERIFY_FIX", "DISPUTE_FIX", "REOPEN_IN_WARRANTY"],
               },
               createdAt: { gte: thresholdDate, lte: now },
             },
@@ -229,30 +236,48 @@ export async function loadClaimGapData(
       }
     }
 
-    const claimAction = [...iss.actions].reverse().find((a) => a.action === "CLAIM_FIX");
-    const disputeAction = [...iss.actions].reverse().find((a) => a.action === "DISPUTE_FIX");
-    const reopenAction = [...iss.actions]
-      .reverse()
-      .find((a) => a.action === "REOPEN" || a.action === "REOPEN_IN_WARRANTY");
-    const verifyAction = [...iss.actions].reverse().find((a) => a.action === "VERIFY_FIX");
+    // Judge the LATEST repair round only: a claim disputed last month and re-claimed today is
+    // awaiting verification now, not "not fixed". Earlier failed rounds are counted separately.
+    const claimActions = iss.actions.filter((a) => a.action === "CLAIM_FIX");
+    const claimAction = claimActions[claimActions.length - 1];
+    const roundStart = claimAction?.createdAt ?? iss.repairClaimedAt ?? null;
+    const inRound = <T extends { createdAt: Date }>(x: T) => !roundStart || x.createdAt >= roundStart;
+    const roundActions = iss.actions.filter(inRound);
+    const lastOf = (name: string) => [...roundActions].reverse().find((a) => a.action === name);
+    const disputeAction = lastOf("DISPUTE_FIX");
+    const reopenAction = lastOf("REOPEN_IN_WARRANTY");
+    const verifyAction = lastOf("VERIFY_FIX");
+    const roundVerifications = iss.verifications.filter(inRound);
+    const disputeVerification = roundVerifications.find((v) => v.verdict === "NOT_FIXED");
+    const fixedVerification = roundVerifications.find((v) => v.verdict === "FIXED");
 
-    const disputeVerification = iss.verifications.find((v) => v.verdict === "NOT_FIXED");
-    const fixedVerification = iss.verifications.find((v) => v.verdict === "FIXED");
+    // Earlier rounds that ended disputed or reopened: false claims that were later re-claimed.
+    const earlierFailedRounds = roundStart
+      ? iss.actions.filter(
+          (a) => (a.action === "DISPUTE_FIX" || a.action === "REOPEN_IN_WARRANTY") && a.createdAt < roundStart
+        ).length
+      : 0;
 
     let outcome: "FIXED" | "NOT_FIXED" | "REOPENED" | "PENDING" = "PENDING";
     let disputedAt: Date | null = null;
     let reopenedAt: Date | null = null;
     let verifiedAt: Date | null = null;
 
-    if (iss.status === Status.REOPENED_IN_WARRANTY || reopenAction) {
+    // Current status wins; actions in this round fill in the dates.
+    if (iss.status === Status.CLAIMED_FIXED) {
+      outcome = "PENDING";
+    } else if (iss.status === Status.REOPENED_IN_WARRANTY || reopenAction) {
       outcome = "REOPENED";
       reopenedAt = reopenAction?.createdAt ?? iss.updatedAt;
+      verifiedAt = verifyAction?.createdAt ?? fixedVerification?.createdAt ?? null;
     } else if (iss.status === Status.DISPUTED || disputeAction || disputeVerification) {
       outcome = "NOT_FIXED";
-      disputedAt = disputeVerification?.createdAt ?? disputeAction?.createdAt ?? iss.updatedAt;
+      disputedAt = disputeAction?.createdAt ?? disputeVerification?.createdAt ?? iss.updatedAt;
     } else if (iss.status === Status.VERIFIED_FIXED || verifyAction || fixedVerification) {
       outcome = "FIXED";
-      verifiedAt = fixedVerification?.createdAt ?? verifyAction?.createdAt ?? iss.updatedAt;
+      verifiedAt = verifyAction?.createdAt ?? fixedVerification?.createdAt ?? iss.updatedAt;
+    } else if (!claimAction && !iss.repairClaimedAt) {
+      continue; // never claimed in a way we can judge
     }
 
     const claimedAt = iss.repairClaimedAt ?? claimAction?.createdAt ?? iss.createdAt;
@@ -316,6 +341,7 @@ export async function loadClaimGapData(
       disputedAt,
       reopenedAt,
       verdict: outcome,
+      earlierFailedRounds,
     });
 
     const assignment = iss.assignments[0];
@@ -357,6 +383,7 @@ export async function loadClaimGapData(
       outcome,
       disputeReason: disputeAction?.note ?? (outcome === "NOT_FIXED" ? "Citizen verification disputed repair completion" : null),
       reopenReason: reopenAction?.note ?? null,
+      earlierFailedRounds,
       updatedAt: iss.updatedAt.toISOString(),
       timeline: iss.actions.map((a) => ({
         id: a.id,
@@ -429,7 +456,11 @@ export async function loadClaimGapData(
   const reopenedCount = issueItems.filter((i) => i.outcome === "REOPENED").length;
   const awaitingCount = issueItems.filter((i) => i.outcome === "PENDING").length;
   const totalClaims = issueItems.length;
-  const claimGapRate = totalClaims > 0 ? Math.round((disputedCount / totalClaims) * 1000) / 10 : 0;
+  // Claim gap = claims that turned out false (disputed, or failed within warranty) out of claims
+  // citizens have actually judged. Pending claims are not evidence either way.
+  const resolvedCount = verifiedCount + disputedCount + reopenedCount;
+  const claimGapRate =
+    resolvedCount > 0 ? Math.round(((disputedCount + reopenedCount) / resolvedCount) * 1000) / 10 : 0;
 
   const summary: ClaimGapSummary = {
     totalClaims,
@@ -438,6 +469,8 @@ export async function loadClaimGapData(
     reopened: reopenedCount,
     awaitingVerification: awaitingCount,
     claimGapRate,
+    resolved: resolvedCount,
+    earlierFailedClaims: issueItems.reduce((n, i) => n + i.earlierFailedRounds, 0),
   };
 
   return {

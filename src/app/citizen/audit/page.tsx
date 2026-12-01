@@ -113,6 +113,10 @@ export default function CitizenAuditPage() {
   const [locStatus, setLocStatus] = useState<'idle' | 'detecting' | 'ready' | 'denied' | 'unavailable' | 'unsupported'>('idle');
 
   const [tasks, setTasks] = useState<NearbyAuditTask[]>([]);
+  // Why the list is empty: repairs hidden because they are your own reports, already verified by
+  // you, or outside the radius (with the distance to the nearest one).
+  const [hidden, setHidden] = useState<{ ownReports: number; alreadyVerified: number; outsideRadius: number } | null>(null);
+  const [nearestOutsideM, setNearestOutsideM] = useState<number | null>(null);
   const [submissions, setSubmissions] = useState<AuditSubmissionItem[]>([]);
   const [loadingTasks, setLoadingTasks] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -223,6 +227,8 @@ export default function CitizenAuditPage() {
         setLocationRequired(true);
       } else {
         setTasks(data.tasks || []);
+        setHidden(data.hidden ?? null);
+        setNearestOutsideM(typeof data.nearestOutsideM === 'number' ? data.nearestOutsideM : null);
       }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Network error loading verification tasks.');
@@ -580,8 +586,32 @@ export default function CitizenAuditPage() {
                       ? `No eligible repairs awaiting verification within ${radiusM < 1000 ? `${radiusM} m` : `${radiusM / 1000} km`}`
                       : 'No eligible repairs awaiting verification in this ward'}
                   </p>
+                  {hidden && (hidden.ownReports > 0 || hidden.alreadyVerified > 0) && (
+                    <div className="mx-auto max-w-md space-y-1 rounded-xl bg-[#F7F8F5] px-4 py-3 text-left text-xs text-[#293732]">
+                      {hidden.ownReports > 0 && (
+                        <p>
+                          <span className="font-semibold">
+                            {hidden.ownReports} claimed repair{hidden.ownReports === 1 ? ' is' : 's are'} your own report
+                            {hidden.ownReports === 1 ? '' : 's'}.
+                          </span>{' '}
+                          Verification has to be independent, so another citizen must confirm{' '}
+                          {hidden.ownReports === 1 ? 'it' : 'them'}. You&apos;ll be notified of the result.
+                        </p>
+                      )}
+                      {hidden.alreadyVerified > 0 && (
+                        <p>
+                          <span className="font-semibold">You already verified {hidden.alreadyVerified}</span> here
+                          this repair round. See My Submissions.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <p className="text-xs text-[#65736B] max-w-md mx-auto">
-                    Try expanding your search radius or selecting another ward in the Geographical Context selector.
+                    {nearestOutsideM != null && discoveryMode === 'NEARBY'
+                      ? `The nearest repair waiting for verification is ${
+                          nearestOutsideM < 1000 ? `${nearestOutsideM} m` : `${(nearestOutsideM / 1000).toFixed(1)} km`
+                        } away.`
+                      : 'Try expanding your search radius or selecting another ward in the Geographical Context selector.'}
                   </p>
                 </div>
                 <div className="flex items-center justify-center gap-2 pt-1">

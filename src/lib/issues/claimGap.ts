@@ -11,6 +11,8 @@ export interface ClaimRecord {
   disputedAt?: Date | null;
   reopenedAt?: Date | null;
   verdict?: 'FIXED' | 'NOT_FIXED' | 'REOPENED' | 'PENDING';
+  /** Earlier claims on the same issue that were disputed or failed in warranty. */
+  earlierFailedRounds?: number;
 }
 
 export interface ClaimGapGroupStats {
@@ -22,8 +24,11 @@ export interface ClaimGapGroupStats {
   disputed: number;
   reopened: number;
   pending: number;
-  disputedShare: number; // 0.0 to 1.0 (disputed / claimed)
+  /** False claims (disputed + reopened) / claims citizens have judged, 0–1. */
+  disputedShare: number;
   disputedPercentage: number; // 0 to 100
+  /** Claims citizens have judged (verified + disputed + reopened). */
+  resolved: number;
   medianHoursToVerify: number | null;
   insufficientData: boolean;
   statusLabel: 'Insufficient Data' | 'Compliant' | 'Watch' | 'High Claim Gap';
@@ -41,8 +46,11 @@ export function computeMedian(numbers: number[]): number | null {
 
 /**
  * Aggregates distinct issue claim records.
- * Claim Gap Rate = disputed / claimed (preserved existing definition).
- * Wards with < 5 claims are marked 'Insufficient Data' rather than 'Compliant'.
+ *
+ * Claim gap = false claims / judged claims, where a false claim is one citizens disputed or one
+ * that failed within warranty, and judged = verified + disputed + reopened. Claims still awaiting
+ * verification are not evidence either way, so they are left out of the rate (shown as pending).
+ * Groups with fewer than 5 judged claims are 'Insufficient Data' rather than 'Compliant'.
  */
 export function aggregateClaimGap(
   records: ClaimRecord[],
@@ -82,11 +90,12 @@ export function aggregateClaimGap(
     }
   }
 
-  const disputedShare = claimed > 0 ? disputed / claimed : 0;
+  const resolved = verified + disputed + reopened;
+  const disputedShare = resolved > 0 ? (disputed + reopened) / resolved : 0;
   const disputedPercentage = Math.round(disputedShare * 1000) / 10;
   const medianHoursToVerify =
     verified > 0 && verificationDurations.length > 0 ? computeMedian(verificationDurations) : null;
-  const insufficientData = claimed < 5;
+  const insufficientData = resolved < 5;
 
   const statusLabel: ClaimGapGroupStats['statusLabel'] = insufficientData
     ? 'Insufficient Data'
@@ -107,6 +116,7 @@ export function aggregateClaimGap(
     pending,
     disputedShare,
     disputedPercentage,
+    resolved,
     medianHoursToVerify,
     insufficientData,
     statusLabel,
