@@ -41,8 +41,10 @@ export interface IngestReportResult {
 interface NearbyIssueRaw {
   id: string;
   category: string;
+  status: string;
   distance_m: number;
   createdAt: Date;
+  repairClaimedAt: Date | null;
 }
 
 /**
@@ -85,7 +87,9 @@ export async function ingestReportWithSpatialMerge(
     SELECT 
       id, 
       category::text, 
+      status::text,
       "createdAt",
+      "repairClaimedAt",
       ST_Distance(geom, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography) AS distance_m
     FROM "Issue"
     WHERE 
@@ -95,9 +99,15 @@ export async function ingestReportWithSpatialMerge(
     ORDER BY "createdAt" DESC;
   `;
 
-  // 1. Direct duplicate: same category within 25 metres
+  // 1. Direct duplicate: same category within 25 metres, on an issue that is still waiting for a
+  //    repair. A repair that has been *claimed* is different: a fresh report there means the
+  //    problem is (still or again) on the ground, so it must start a new issue with its own dates
+  //    instead of disappearing into the old, already-assigned one.
   const duplicateMatch = nearbyIssues.find(
-    (item) => item.category === category && item.distance_m <= 25
+    (item) => item.category === category && item.distance_m <= 25 && item.status !== "CLAIMED_FIXED"
+  );
+  const claimedHere = nearbyIssues.find(
+    (item) => item.category === category && item.distance_m <= 25 && item.status === "CLAIMED_FIXED"
   );
 
   if (duplicateMatch) {
@@ -264,12 +274,31 @@ export async function ingestReportWithSpatialMerge(
           needsDuplicateReview
             ? "Created new issue with duplicate review flag set"
             : "Created new issue report",
+          claimedHere
+            ? `Reported at the spot of an issue whose repair was claimed${
+                claimedHere.repairClaimedAt ? ` on ${formatDateTimeIST(claimedHere.repairClaimedAt)}` : ""
+              } (${Math.round(claimedHere.distance_m)} m away)`
+            : null,
           offlineNote,
         ]
           .filter(Boolean)
           .join(". "),
       },
     });
+
+    // Tell the claimed issue too: someone found the problem there after the repair was claimed.
+    // No status change; the independent verification decides whether the claim holds.
+    if (claimedHere) {
+      await tx.actionLog.create({
+        data: {
+          issueId: claimedHere.id,
+          actorId: userId,
+          action: "REPORTED_AFTER_CLAIM",
+          reportId: report.id,
+          note: `New report at this spot after the repair claim (${Math.round(claimedHere.distance_m)} m away): ${newIssue.id}`,
+        },
+      });
+    }
 
     // New Issue earns +10 points
     const pointResult = await awardPoints(tx, {

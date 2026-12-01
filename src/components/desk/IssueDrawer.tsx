@@ -202,6 +202,7 @@ const HISTORY_LABELS: Record<string, string> = {
   CONFIRM: 'Confirmed by desk',
   CONFIRMED: 'Duplicate report merged',
   DUPLICATE_MERGED: 'Duplicate report merged',
+  REPORTED_AFTER_CLAIM: 'Reported again after repair claim',
   CREATED: 'Reported',
   CREW_ARRIVED: 'Crew arrived on site',
   CREW_BLOCKED: 'Crew reported blocker',
