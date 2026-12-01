@@ -90,7 +90,7 @@ export function RouteLayer({
 
       {hazards.map((h) => {
         if (!Number.isFinite(h.latitude) || !Number.isFinite(h.longitude)) return null;
-        const closed = h.blockedShare === "full";
+        const closed = h.closure ?? h.blockedShare === "full";
         const ink = hazardColor(h);
         // Only issues worth a detour pulse; minor ones on the route are shown, quietly.
         const loud = closed || h.serious || h.band === "CRITICAL";

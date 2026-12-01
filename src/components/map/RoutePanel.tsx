@@ -49,8 +49,8 @@ export const BAND_COLORS: Record<string, string> = {
 };
 export const CLOSED_COLOR = "#7A1F14";
 
-export function hazardColor(h: { band?: string; blockedShare?: string }): string {
-  if (h.blockedShare === "full") return CLOSED_COLOR;
+export function hazardColor(h: { band?: string; blockedShare?: string; closure?: boolean }): string {
+  if (h.closure ?? h.blockedShare === "full") return CLOSED_COLOR;
   return BAND_COLORS[h.band ?? ""] ?? BAND_COLORS.MEDIUM;
 }
 
@@ -65,7 +65,11 @@ export interface RouteHazard {
   priority?: number;
   serious?: boolean;
   unavoidable?: boolean;
+  /** Closes the road for this traveller (a real obstruction, not e.g. graffiti marked "full"). */
+  closure?: boolean;
   commuterImpact7d?: { tripsRerouted: number; minutesAdded: number; tripsPassed: number } | null;
+  /** Live conditions making it worse now. */
+  factors?: Array<{ key: string; label: string; multiplier: number }>;
 }
 
 export interface RoutePanelProps {
@@ -124,7 +128,7 @@ function safetyLabel(beta: number): string {
 /** What the slider means in minutes: detour accepted to skip one critical hazard. */
 function safetyMeaning(beta: number): string {
   if (beta < 0.05) return "Only full closures are avoided.";
-  const m = Math.max(1, Math.round((beta * 1200 * 0.9) / 60));
+  const m = Math.max(1, Math.round((beta * 2400 * 0.9) / 60));
   return `Accepts up to ~${m} min extra to skip a critical hazard. Full closures are always avoided.`;
 }
 
@@ -387,12 +391,20 @@ export function RoutePanel({
                       )}
                       {context.raining && (
                         <span className="flex items-center gap-1 rounded-full bg-[#E3ECF7] px-2 py-0.5 text-[10px] font-semibold text-[#2D4E78]">
-                          <CloudRain className="h-3 w-3" /> Raining: flooding counts double
+                          <CloudRain className="h-3 w-3" />
+                          {(context.rainMm ?? 0) >= 7.5 ? "Heavy rain" : "Rain"}
+                          {context.rainMm ? ` ${context.rainMm.toFixed(1)} mm/h` : ""}: flooding and potholes weighted up
                         </span>
                       )}
                       {context.night && (
                         <span className="flex items-center gap-1 rounded-full bg-[#ECE9F3] px-2 py-0.5 text-[10px] font-semibold text-[#4A3F6B]">
-                          <Moon className="h-3 w-3" /> Night: unlit streets count
+                          <Moon className="h-3 w-3" /> Night: hard-to-see hazards and unlit streets weighted up
+                        </span>
+                      )}
+                      {(context.congestedHazards ?? 0) > 0 && (
+                        <span className="flex items-center gap-1 rounded-full bg-[#FBEFE3] px-2 py-0.5 text-[10px] font-semibold text-[#8A5424]">
+                          <Activity className="h-3 w-3" /> Heavy traffic at {context.congestedHazards} hazard
+                          {context.congestedHazards === 1 ? "" : "s"}
                         </span>
                       )}
                     </div>
@@ -419,7 +431,12 @@ export function RoutePanel({
                   {allRoutes.map((r, i) => {
                     const issues = r.issues ?? [];
                     const count = issues.length || r.hazards;
-                    const serious = issues.filter((x) => x.serious || x.closure).length;
+                    const serious = issues.filter((x) => (x.serious || x.closure) && !x.unavoidable).length;
+                    const bands = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+                      .map((b) => [b, issues.filter((x) => !x.closure && x.band === b).length] as const)
+                      .filter(([, n]) => n > 0);
+                    const closed = issues.filter((x) => x.closure).length;
+                    const labels = r.labels ?? [];
                     const worst = issues[0];
                     const isSel = i === selectedRouteIndex;
                     const extra = fastestIndex >= 0 && allRoutes[fastestIndex] ? r.duration - allRoutes[fastestIndex].duration : 0;
@@ -437,14 +454,19 @@ export function RoutePanel({
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-1.5">
                             <span className="text-sm font-bold text-[#293732]">Route {String.fromCharCode(65 + i)}</span>
-                            {i === recommendedIndex && (
+                            {(labels.includes("recommended") || (!labels.length && i === recommendedIndex)) && (
                               <span className="rounded bg-[#355858] px-1.5 py-0.5 text-[10px] font-semibold text-white">
                                 Recommended
                               </span>
                             )}
-                            {i === fastestIndex && allRoutes.length > 1 && (
+                            {(labels.includes("fastest") || (!labels.length && i === fastestIndex)) && allRoutes.length > 1 && (
                               <span className="rounded bg-[#E9ECE6] px-1.5 py-0.5 text-[10px] font-semibold text-[#293732]">
                                 Fastest
+                              </span>
+                            )}
+                            {labels.includes("safest") && allRoutes.length > 1 && (
+                              <span className="flex items-center gap-0.5 rounded bg-[#E2EBE5] px-1.5 py-0.5 text-[10px] font-semibold text-[#3F6B4A]">
+                                <ShieldCheck className="h-3 w-3" /> Safest
                               </span>
                             )}
                           </span>
@@ -455,11 +477,13 @@ export function RoutePanel({
                           {(r.delay ?? 0) >= 60 && (
                             <span className="block text-[10px] text-[#B98B3A]">incl. {formatMin(r.delay ?? 0)} traffic delay</span>
                           )}
-                          {(r.avoidedIds?.length ?? 0) > 0 && (
+                          {r.note ? (
+                            <span className="mt-0.5 block text-[10px] font-medium leading-snug text-[#3F6B4A]">{r.note}</span>
+                          ) : (r.avoidedIds?.length ?? 0) > 0 ? (
                             <span className="block text-[10px] font-semibold text-[#3F6B4A]">
                               Avoids {r.avoidedIds!.length} hazard{r.avoidedIds!.length === 1 ? "" : "s"}
                             </span>
-                          )}
+                          ) : null}
                         </span>
                         <span
                           className="shrink-0 rounded-lg px-2 py-1 text-right text-[11px] font-semibold"
@@ -470,7 +494,14 @@ export function RoutePanel({
                           }
                         >
                           {count === 0 ? "No issues" : `${count} issue${count === 1 ? "" : "s"}`}
-                          {serious > 0 && <span className="block text-[10px]">{serious} serious</span>}
+                          {count > 0 && (
+                            <span className="block text-[10px] font-medium">
+                              {[closed ? `${closed} closed` : null, ...bands.map(([b, n]) => `${n} ${b.toLowerCase()}`)]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          )}
+                          {serious > 0 && <span className="block text-[10px]">{serious} worth avoiding</span>}
                         </span>
                       </button>
                     );
@@ -494,11 +525,24 @@ export function RoutePanel({
                                   {humanCategory(h.category)}
                                   {h.title ? <span className="font-normal text-[#65736B]"> · {h.title}</span> : null}
                                 </span>
+                                {h.factors && h.factors.length > 0 && (
+                                  <span className="mt-0.5 flex flex-wrap gap-1">
+                                    {h.factors.map((f) => (
+                                      <span
+                                        key={f.key}
+                                        title={`${f.label} (×${f.multiplier})`}
+                                        className="rounded bg-[#F3ECE3] px-1 py-px text-[9px] font-semibold text-[#8A5424]"
+                                      >
+                                        {f.label} ×{f.multiplier}
+                                      </span>
+                                    ))}
+                                  </span>
+                                )}
                                 {line && <span className="block text-[10px] text-[#65736B]">{line}</span>}
                               </span>
                               <span className="shrink-0 text-right">
                                 <span className="block text-[10px] font-bold" style={{ color: hazardColor(h) }}>
-                                  {h.blockedShare === "full" ? "Closed" : h.band ? humanCategory(h.band) : ""}
+                                  {(h.closure ?? h.blockedShare === "full") ? "Closed" : h.band ? humanCategory(h.band) : ""}
                                   {typeof h.priority === "number" ? ` · ${Math.round(h.priority)}` : ""}
                                 </span>
                                 {h.unavoidable && <span className="block text-[10px] text-[#B98B3A]">at start/end</span>}
@@ -533,7 +577,7 @@ export function RoutePanel({
                               {h.title ? <span className="text-[#65736B]"> · {h.title}</span> : null}
                             </span>
                             <span className="shrink-0 text-[10px] font-bold" style={{ color: hazardColor(h) }}>
-                              {h.blockedShare === "full" ? "Closed" : h.band ? humanCategory(h.band) : ""}
+                              {(h.closure ?? h.blockedShare === "full") ? "Closed" : h.band ? humanCategory(h.band) : ""}
                             </span>
                           </li>
                         ))}

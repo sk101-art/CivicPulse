@@ -1,3 +1,4 @@
+import { isRoadClosure } from "@/lib/routing/safeRoute";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { withAuth } from "@/lib/api/auth";
@@ -50,6 +51,7 @@ export async function GET() {
       priority: i.priority,
       band: i.bandOverride ?? i.band,
       blockedShare: i.blockedShare,
+      closure: isRoadClosure(i.category, i.blockedShare),
       createdAt: i.createdAt.toISOString(),
       title: i.segment?.name
         ? `${i.category.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase())} on ${i.segment.name}`

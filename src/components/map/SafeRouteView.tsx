@@ -25,6 +25,7 @@ interface HazardDto {
   priority?: number;
   band?: string;
   blockedShare?: string;
+  closure?: boolean;
   createdAt?: string;
   title?: string;
 }
@@ -57,7 +58,7 @@ export function SafeRouteView({ audience }: { audience: "citizen" | "desk" }) {
           createdAt: h.createdAt ?? null,
         }))
       );
-      setClosures(data.hazards.filter((h) => h.blockedShare === "full").length);
+      setClosures(data.hazards.filter((h) => h.closure ?? h.blockedShare === "full").length);
       setState("ready");
     } catch {
       setState("error");

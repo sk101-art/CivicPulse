@@ -9,6 +9,7 @@ import {
   type Router,
 } from "@/lib/routing/safeRoute";
 import { impactDeltas } from "@/lib/routing/impact";
+import { assessHazard, passes, isRoadClosure } from "@/lib/routing/safeRoute";
 
 // A 1.1 km straight road, and a detour around its midpoint that takes 2 minutes longer.
 const O = { latitude: 12.99, longitude: 77.69 };
@@ -54,6 +55,8 @@ describe("hazard-aware rerouting engine", () => {
     expect(rec.avoidedIds).toEqual(["h1"]);
     expect(plan.routes[plan.fastestIndex].travelTimeSeconds).toBe(300);
     expect(plan.explanation).toMatch(/Avoids a critical pothole \(Outer Ring Road\), \+2 min/);
+    expect(plan.routes[plan.recommendedIndex].labels).toEqual(["recommended", "safest"]);
+    expect(plan.routes[plan.fastestIndex].labels).toEqual(["fastest"]);
   });
 
   it("weighs the hazard by vehicle: a car only detours at a safety-first setting", async () => {
@@ -84,7 +87,7 @@ describe("hazard-aware rerouting engine", () => {
     });
     expect(router).toHaveBeenCalledTimes(1);
     expect(plan.unavoidable.map((i) => i.id)).toEqual(["h1"]);
-    expect(plan.explanation).toMatch(/start or destination/);
+    expect(plan.explanation).toMatch(/start\/destination; no route avoids it/);
   });
 
   it("lists every issue on the route, low priority included, most severe first", async () => {
@@ -100,7 +103,7 @@ describe("hazard-aware rerouting engine", () => {
     expect(rec.travelTimeSeconds).toBe(300);
     expect(rec.issues.map((i) => i.id)).toEqual(["sign", "trash"]);
     expect(rec.issues.every((i) => !i.serious)).toBe(true);
-    expect(plan.explanation).toMatch(/Passes 2 reported issues/);
+    expect(plan.explanation).toMatch(/Passes 2 minor issues/);
   });
 
   it("ignores issues on parallel streets", async () => {
@@ -149,5 +152,84 @@ describe("commuter impact counters", () => {
   it("counts trips that still had to pass a hazard", async () => {
     const plan = await planSafeRoute({ origin: O, destination: D, vehicle: "motorcycle", beta: 0, hazards: [hazard({})], router: fakeRouter(), now: NOON });
     expect(impactDeltas(plan, []).get("h1")).toEqual({ tripsRerouted: 0, secondsAdded: 0, tripsPassed: 1 });
+  });
+});
+
+describe("conditions are applied before any route is scored", () => {
+  const NIGHT = new Date("2026-11-30T16:30:00Z"); // 22:00 IST
+
+  it("rain makes a pothole worse and says why", () => {
+    const dry = assessHazard(hazard({}), "motorcycle", { now: NOON });
+    const wet = assessHazard(hazard({ conditions: { rainNowMm: 5 } }), "motorcycle", { now: NOON });
+    expect(wet.impact).toBeGreaterThan(dry.impact);
+    expect(wet.factors.map((f) => f.key)).toContain("rain");
+  });
+
+  it("uses recent rain too: water stands after the shower stops", () => {
+    const a = assessHazard(hazard({ category: Category.WATERLOGGING, blockedShare: "none", conditions: { rainNowMm: 0, rainPast3hMm: 6 } }), "car", { now: NOON });
+    expect(a.factors[0]).toMatchObject({ key: "flood" });
+  });
+
+  it("a lane blocked in heavy traffic counts more; a pothole hit at speed counts more", () => {
+    const jam = assessHazard(hazard({ conditions: { speedKmh: 15, freeFlowKmh: 60 } }), "car", { now: NOON });
+    expect(jam.factors.find((f) => f.key === "traffic")?.multiplier).toBeCloseTo(1.6);
+    const fast = assessHazard(hazard({ blockedShare: "none", conditions: { speedKmh: 60, freeFlowKmh: 65 } }), "motorcycle", { now: NOON });
+    expect(fast.factors.find((f) => f.key === "speed")?.multiplier).toBeCloseTo(1.5);
+  });
+
+  it("night makes potholes harder to see", () => {
+    const a = assessHazard(hazard({}), "motorcycle", { now: NIGHT });
+    expect(a.factors.map((f) => f.key)).toContain("night");
+  });
+
+  it("flooding in heavy rain closes the road for two-wheelers, not for cars", () => {
+    const flood = hazard({ category: Category.WATERLOGGING, blockedShare: "one lane", band: "HIGH", conditions: { rainNowMm: 9 } });
+    expect(assessHazard(flood, "motorcycle", { now: NOON }).closure).toBe(true);
+    expect(assessHazard(flood, "car", { now: NOON }).closure).toBe(false);
+  });
+
+  it("only real obstructions close a road: graffiti or a sign marked 'full' does not", () => {
+    expect(isRoadClosure(Category.GRAFFITI, "full")).toBe(false);
+    expect(isRoadClosure(Category.TRAFFIC_SIGNS, "full")).toBe(false);
+    expect(isRoadClosure(Category.ROAD_CUT, "full")).toBe(true);
+    expect(assessHazard(hazard({ category: Category.GRAFFITI, blockedShare: "full", band: "LOW" }), "car", { now: NOON }).closure).toBe(false);
+  });
+
+  it("treats citizen blocking values ('part lane', 'one lane') as partial", () => {
+    const a = assessHazard(hazard({ blockedShare: "part lane" }), "motorcycle", { now: NOON });
+    expect(a.factors.map((f) => f.key)).toContain("blocking");
+  });
+});
+
+describe("which hazards a route really passes", () => {
+  const route = STRAIGHT.coords; // heading north
+
+  it("ignores a pothole on the other carriageway of a divided road", () => {
+    const southbound = hazard({ conditions: { bearingDeg: 180, divided: true } });
+    expect(passes(southbound, false, route).on).toBe(false);
+    const northbound = hazard({ conditions: { bearingDeg: 0, divided: true } });
+    expect(passes(northbound, false, route).on).toBe(true);
+  });
+
+  it("ignores a hazard on a road the route crosses on a flyover", () => {
+    const below = hazard({ lng: 77.69 + 10 / (111_320 * Math.cos((13 * Math.PI) / 180)), conditions: { bearingDeg: 90 } });
+    expect(passes(below, false, route).on).toBe(false);
+  });
+
+  it("does not offer a detour that doubles the trip; says so instead", async () => {
+    const LONG = { ...DETOUR, travelTimeSeconds: 2000 };
+    const router = vi.fn<Router>(async ({ avoid }) => ({ routes: [avoid.length ? LONG : STRAIGHT] }));
+    const plan = await planSafeRoute({ origin: O, destination: D, vehicle: "motorcycle", beta: 0.15, hazards: [hazard({})], router, now: NOON });
+    expect(plan.routes[plan.recommendedIndex].travelTimeSeconds).toBe(300);
+    expect(plan.routes).toHaveLength(1);
+    expect(plan.explanation).toMatch(/every way around it is much longer/);
+  });
+
+  it("marks a hazard unavoidable when the router still passes it after being asked to avoid it", async () => {
+    const router = vi.fn<Router>(async () => ({ routes: [STRAIGHT] }));
+    const plan = await planSafeRoute({ origin: O, destination: D, vehicle: "motorcycle", beta: 0.3, hazards: [hazard({})], router, now: NOON });
+    expect(router).toHaveBeenCalledTimes(2);
+    expect(plan.routes[plan.recommendedIndex].issues[0].unavoidable).toBe(true);
+    expect(plan.explanation).toMatch(/only way through/);
   });
 });
