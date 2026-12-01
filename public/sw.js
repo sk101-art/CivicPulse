@@ -1,5 +1,5 @@
 // CivicPulse Service Worker v3
-const CACHE_NAME = 'civicpulse-v2-shell-v2';
+const CACHE_NAME = 'civicpulse-v2-shell-v3';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',
@@ -74,7 +74,9 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           // Reporting must work with no signal: the full report page needs the server (session,
           // map, ward lookups), so offline it is replaced by the self-contained offline form.
-          if (url.pathname.startsWith('/citizen/report')) {
+          // Opening the installed app with no signal lands on '/', which cannot work offline
+          // either, so citizens get straight to the form there too.
+          if (url.pathname === '/' || url.pathname.startsWith('/citizen/report')) {
             const form = await caches.match('/offline-report.html');
             if (form) return form;
           }
