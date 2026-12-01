@@ -150,4 +150,43 @@ describe("T14 Contract Test: Spatial Deduplication & Merge", () => {
     expect(result.needsDuplicateReview).toBe(true);
     expect(result.report.role).toBe(EvidenceRole.REPORT);
   });
+
+  it("a new report at a repair-CLAIMED issue starts a new issue instead of merging into it", async () => {
+    const base = await ingestReportWithSpatialMerge({
+      userId: testUserId,
+      category: Category.DRAINAGE,
+      lat: baseLat,
+      lng: lng70mEast,
+      photoUrl: "https://placehold.co/600x400.jpg",
+      photoSha256: "test_claimed_base_sha256",
+      signature: "test_sig",
+      gpsAccuracyM: 5.0,
+      isSeed: true,
+    });
+    await prisma.issue.update({
+      where: { id: base.issue.id },
+      data: { status: "CLAIMED_FIXED", repairClaimedAt: new Date(Date.now() - 30 * 24 * 3600 * 1000) },
+    });
+
+    const again = await ingestReportWithSpatialMerge({
+      userId: testUserId,
+      category: Category.DRAINAGE,
+      lat: baseLat + 0.00004, // ~5 m away
+      lng: lng70mEast,
+      photoUrl: "https://placehold.co/600x400.jpg",
+      photoSha256: "test_claimed_again_sha256",
+      signature: "test_sig",
+      gpsAccuracyM: 5.0,
+      isSeed: true,
+    });
+
+    expect(again.isDuplicate).toBe(false);
+    expect(again.issue.id).not.toBe(base.issue.id);
+    expect(again.issue.status).toBe("OPEN");
+    expect(again.issue.createdAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+    const logged = await prisma.actionLog.findFirst({
+      where: { issueId: base.issue.id, action: "REPORTED_AFTER_CLAIM" },
+    });
+    expect(logged?.note).toContain(again.issue.id);
+  });
 });
