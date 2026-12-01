@@ -117,6 +117,8 @@ export function ClaimGapDashboard({
       reopened: initialRecords.filter((r) => r.outcome === 'REOPENED').length,
       awaitingVerification: initialRecords.filter((r) => r.outcome === 'PENDING').length,
       claimGapRate: 0,
+      resolved: initialRecords.filter((r) => r.outcome !== 'PENDING').length,
+      earlierFailedClaims: initialRecords.reduce((n, r) => n + (r.earlierFailedRounds ?? 0), 0),
     }
   );
   const [filterOptions, setFilterOptions] = useState<FilterOptions>(
@@ -408,11 +410,11 @@ export function ClaimGapDashboard({
     { label: 'Total Repair Claims', value: summary.totalClaims, icon: Layers, tone: 'text-[#293732] bg-[#FAF9F5] border-[#DDDCD3]' },
     { label: 'Verified Repairs', value: summary.verified, icon: CheckCircle2, tone: 'text-[#537C60] bg-[#EFF6F1] border-[#CFE4D4]' },
     { label: 'Disputed Repairs', value: summary.disputed, icon: XCircle, tone: 'text-[#B76F60] bg-[#FBF1EF] border-[#EAC8C1]' },
-    { label: 'Reopened Issues', value: summary.reopened, icon: RotateCcw, tone: 'text-[#B68B63] bg-[#FDF7F0] border-[#F2DFCA]' },
+    { label: 'Failed in Warranty', value: summary.reopened, icon: RotateCcw, tone: 'text-[#B68B63] bg-[#FDF7F0] border-[#F2DFCA]' },
     { label: 'Awaiting Verification', value: summary.awaitingVerification, icon: FileCheck2, tone: 'text-[#718F9E] bg-[#F0F5F8] border-[#D4E2E9]' },
     {
-      label: 'Overall Claim Gap Rate',
-      value: summary.totalClaims === 0 ? 'Insufficient Data' : `${summary.claimGapRate}%`,
+      label: 'Claim Gap (false ÷ judged)',
+      value: (summary.resolved ?? summary.totalClaims) < 5 ? 'Insufficient Data' : `${summary.claimGapRate}%`,
       icon: AlertTriangle,
       tone: 'text-[#355858] bg-[#E5E9E3] border-[#DDDCD3]',
     },
