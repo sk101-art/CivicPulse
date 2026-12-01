@@ -232,6 +232,14 @@ describe("T23 Acceptance: Report flow rewrite and deduplication", () => {
     const body = await res.json();
     expect(body.issue).toBeDefined();
     createdIssueIds.push(body.issue.id);
+
+    // The issue's clock starts when the photo was taken offline, and both times are recorded.
+    if (!body.isDuplicate) {
+      expect(new Date(body.issue.createdAt).getTime()).toBe(new Date(capturedAt).getTime());
+      expect(new Date(body.issue.slaDueAt).getTime()).toBe(new Date(capturedAt).getTime() + 72 * 3600 * 1000);
+    }
+    expect(new Date(body.report.capturedAt).getTime()).toBe(new Date(capturedAt).getTime());
+    expect(new Date(body.report.createdAt).getTime()).toBeGreaterThan(new Date(capturedAt).getTime());
   });
 
   it("offline report older than 24 hours is rejected with OFFLINE_REPORT_EXPIRED", async () => {

@@ -1,4 +1,5 @@
 import { getServerSession } from "next-auth/next";
+import { OfflineReadiness } from '@/components/citizen/OfflineReadiness';
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
@@ -55,6 +56,7 @@ export default async function CitizenLayout({ children }: { children: React.Reac
       </div>
 
       <MobileNav links={links} />
+      <OfflineReadiness />
     </div>
   );
 }
