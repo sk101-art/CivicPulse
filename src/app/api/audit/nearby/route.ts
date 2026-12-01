@@ -187,7 +187,9 @@ export async function GET(req: Request) {
         },
       },
       select: { id: true, isSeed: true },
-      take: 25,
+      // Newest claims first: an old backlog must never crowd out a repair claimed today.
+      orderBy: [{ repairClaimedAt: { sort: 'desc', nulls: 'last' } }, { updatedAt: 'desc' }],
+      take: 50,
     });
 
     if (unindexedClaimed.length > 0) {
@@ -239,8 +241,9 @@ export async function GET(req: Request) {
           },
         },
       },
-      orderBy: { dueAt: 'asc' },
-      take: 100,
+      // Newest tasks first so the cap never hides a fresh claim; re-sorted for display below.
+      orderBy: { createdAt: 'desc' },
+      take: 300,
     });
 
     // Load ward & corporation metadata for matched issues
@@ -356,6 +359,8 @@ export async function GET(req: Request) {
       }
     }
 
+    // Most urgent first in ward mode; nearest first when the user's location is known (below).
+    availableTasks.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
     if (hasCoords) {
       availableTasks.sort((a, b) => (a.distanceM ?? 9999999) - (b.distanceM ?? 9999999));
     }
