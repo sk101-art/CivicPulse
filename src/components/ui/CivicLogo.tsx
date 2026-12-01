@@ -65,7 +65,7 @@ export function CivicLogo({ className = '', size = 40, showSubtitle = true, embl
           </span>
           {showSubtitle && (
             <span className="text-[10px] font-mono font-medium tracking-[0.26em] text-[#65736B] uppercase leading-none mt-1">
-              Civic Atlas
+              CIVIC ATLAS
             </span>
           )}
         </div>
