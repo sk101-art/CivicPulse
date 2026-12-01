@@ -1,4 +1,5 @@
 import "server-only";
+import { formatDateTimeIST } from "@/lib/time/ist";
 import { prisma } from "@/lib/db/prisma";
 import { Category, EvidenceRole, Issue, Report, Status } from "@prisma/client";
 import { awardPoints } from "@/lib/points";
@@ -72,6 +73,13 @@ export async function ingestReportWithSpatialMerge(
     clientReportId,
   } = input;
 
+  // An offline report's clock starts when the photo was taken, not when the phone found signal:
+  // the issue's age and its repair deadline count from the capture moment. Both times are logged.
+  const uploadedAt = new Date();
+  const startedAt =
+    offline && capturedAt.getTime() < uploadedAt.getTime() ? capturedAt : uploadedAt;
+  const offlineNote = offline ? offlineTimingNote(capturedAt, uploadedAt) : null;
+
   // Query nearby open issues within 40 metres using PostGIS ST_DWithin on geography
   const nearbyIssues = await prisma.$queryRaw<NearbyIssueRaw[]>`
     SELECT 
@@ -124,7 +132,9 @@ export async function ingestReportWithSpatialMerge(
           // A citizen duplicate adds evidence; it is not a desk confirmation and changes no status.
           action: "DUPLICATE_MERGED",
           reportId: report.id,
-          note: `Merged duplicate report within ${Math.round(duplicateMatch.distance_m)}m`,
+          note: [`Merged duplicate report within ${Math.round(duplicateMatch.distance_m)}m`, offlineNote]
+            .filter(Boolean)
+            .join(". "),
         },
       });
 
@@ -163,7 +173,7 @@ export async function ingestReportWithSpatialMerge(
   );
 
   const needsDuplicateReview = Boolean(diffCategoryWithin25m || sameCategoryBetween25And40m);
-  const slaDueAt = new Date(Date.now() + 72 * 3600 * 1000);
+  const slaDueAt = new Date(startedAt.getTime() + 72 * 3600 * 1000);
 
   const snapped = await snapPointToSegment(lat, lng, category, 20).catch(() => null);
 
@@ -216,6 +226,7 @@ export async function ingestReportWithSpatialMerge(
         wardId: resolvedWardId,
         segmentId: snapped?.id || null,
         slaDueAt,
+        createdAt: startedAt,
         needsDuplicateReview,
         isSeed,
         ...(sizeClass ? { sizeClass } : {}),
@@ -249,9 +260,14 @@ export async function ingestReportWithSpatialMerge(
         action: "CREATED",
         toStatus: Status.OPEN,
         reportId: report.id,
-        note: needsDuplicateReview
-          ? "Created new issue with duplicate review flag set"
-          : "Created new issue report",
+        note: [
+          needsDuplicateReview
+            ? "Created new issue with duplicate review flag set"
+            : "Created new issue report",
+          offlineNote,
+        ]
+          .filter(Boolean)
+          .join(". "),
       },
     });
 
@@ -276,4 +292,11 @@ export async function ingestReportWithSpatialMerge(
   });
 
   return result;
+}
+
+/** "Captured offline at 2:05 pm, uploaded at 4:30 pm (2 h 25 min later)", in IST. */
+export function offlineTimingNote(capturedAt: Date, uploadedAt: Date): string {
+  const mins = Math.max(0, Math.round((uploadedAt.getTime() - capturedAt.getTime()) / 60000));
+  const gap = mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`;
+  return `Captured offline at ${formatDateTimeIST(capturedAt)}, uploaded at ${formatDateTimeIST(uploadedAt)} (${gap} later)`;
 }

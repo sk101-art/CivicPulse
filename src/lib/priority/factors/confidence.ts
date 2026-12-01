@@ -34,7 +34,9 @@ export function computeConfidence(
       if (ev.showsReportedIssue === false) {
         continue;
       }
-      const weight = ev.offline || ev.recaptureSuspected
+      // Offline reports are signed on the device at capture and count like any other report;
+      // only a suspected re-photograph of a screen is discounted.
+      const weight = ev.recaptureSuspected
         ? config.confidence.discountedWeight
         : 1.0;
 

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#355858">
+  <link rel="manifest" href="/manifest.json">
+  <title>CivicPulse · Report offline</title>
+  <style>
+    :root { --ink:#293732; --muted:#65736B; --line:#DDDCD3; --bg:#F3F2EB; --card:#FFFFFF; --brand:#355858; --ok:#3F6B4A; --warn:#8A4A3D; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { max-width:520px; margin:0 auto; padding:16px 16px 40px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+    h1 { font-size:20px; margin:0; }
+    .pill { font-size:11px; font-weight:700; padding:4px 10px; border-radius:999px; background:#FBF5E6; color:#7A5B1E; border:1px solid #EBD9B0; white-space:nowrap; }
+    .pill.on { background:#E2EBE5; color:var(--ok); border-color:#CFE4D4; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:12px; }
+    label { display:block; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 6px; }
+    select, textarea { width:100%; font:inherit; color:var(--ink); background:#F7F8F5; border:1px solid var(--line); border-radius:10px; padding:10px; }
+    textarea { min-height:84px; resize:vertical; }
+    .row { margin-bottom:14px; }
+    .btn { display:block; width:100%; border:0; border-radius:12px; padding:13px; font:inherit; font-weight:700; cursor:pointer; }
+    .btn.primary { background:var(--brand); color:#fff; }
+    .btn.ghost { background:#E9ECE6; color:var(--ink); }
+    .btn:disabled { opacity:.5; cursor:not-allowed; }
+    .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+    .err { color:var(--warn); font-size:13px; margin-top:8px; }
+    .ok { color:var(--ok); font-size:13px; margin-top:8px; }
+    #preview { width:100%; border-radius:12px; margin-top:10px; display:none; }
+    .drafts li { display:flex; justify-content:space-between; gap:8px; padding:8px 0; border-top:1px solid var(--line); font-size:13px; }
+    .drafts ul { list-style:none; margin:0; padding:0; }
+    .seg { display:flex; gap:6px; flex-wrap:wrap; }
+    .seg input { display:none; }
+    .seg span { display:inline-block; padding:7px 10px; border-radius:10px; border:1px solid var(--line); background:#F7F8F5; font-size:13px; cursor:pointer; }
+    .seg input:checked + span { background:var(--brand); color:#fff; border-color:var(--brand); }
+    a { color:var(--brand); }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Report an issue</h1>
+    <span id="net" class="pill">Offline</span>
+  </header>
+  <p class="hint" style="margin-top:0">
+    No signal? Fill this in now. The report is saved and signed on this phone with the time you took the photo,
+    and sent automatically within 24 hours, once you are back online.
+  </p>
+
+  <form id="form" class="card" novalidate>
+    <div class="row">
+      <label for="category">Issue type</label>
+      <select id="category" required>
+        <option value="">Choose…</option>
+        <option value="POTHOLES">Pothole</option>
+        <option value="WATERLOGGING">Waterlogging / flooding</option>
+        <option value="DRAINAGE">Drain / open manhole</option>
+        <option value="ROAD_CUT">Road dug up</option>
+        <option value="TREE_FALL">Fallen tree</option>
+        <option value="STREETLIGHTS">Streetlight not working</option>
+        <option value="TRAFFIC_SIGNS">Traffic sign / signal</option>
+        <option value="SIDEWALKS">Sidewalk damage</option>
+        <option value="FOOTPATH">Footpath blocked</option>
+        <option value="TRASH">Garbage</option>
+        <option value="GRAFFITI">Graffiti</option>
+        <option value="OTHER">Other</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <label>Is the road blocked?</label>
+      <div class="seg">
+        <label><input type="radio" name="blocked" value="none" checked><span>No</span></label>
+        <label><input type="radio" name="blocked" value="part lane"><span>Part of a lane</span></label>
+        <label><input type="radio" name="blocked" value="one lane"><span>A whole lane</span></label>
+        <label><input type="radio" name="blocked" value="full"><span>Fully blocked</span></label>
+      </div>
+    </div>
+
+    <div class="row">
+      <label>How big?</label>
+      <div class="seg">
+        <label><input type="radio" name="size" value="small"><span>Small</span></label>
+        <label><input type="radio" name="size" value="medium" checked><span>Medium</span></label>
+        <label><input type="radio" name="size" value="large"><span>Large</span></label>
+      </div>
+    </div>
+
+    <div class="row">
+      <label for="photo">Photo (required)</label>
+      <input id="photo" type="file" accept="image/*" capture="environment">
+      <img id="preview" alt="Photo preview">
+      <div class="hint">Take it at the spot. Your location is recorded with the photo.</div>
+    </div>
+
+    <div class="row">
+      <label>Location</label>
+      <div id="gps" class="hint">Waiting for photo…</div>
+    </div>
+
+    <div class="row">
+      <label for="note">What's wrong? (optional)</label>
+      <textarea id="note" maxlength="1000" placeholder="e.g. Deep pothole in the left lane near the bus stop"></textarea>
+    </div>
+
+    <button id="save" class="btn primary" type="submit" disabled>Save report</button>
+    <div id="msg"></div>
+  </form>
+
+  <section class="card drafts">
+    <label>Saved on this phone</label>
+    <ul id="list"><li><span class="hint">Nothing waiting.</span></li></ul>
+    <button id="send" class="btn ghost" type="button" style="margin-top:10px">Send now</button>
+    <div id="sendMsg"></div>
+  </section>
+
+  <p class="hint">Back online? <a href="/citizen/dashboard">Open CivicPulse</a>. Saved reports are sent automatically.</p>
+</main>
+<script src="/offline-report.js"></script>
+</body>
+</html>

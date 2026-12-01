@@ -1,8 +1,11 @@
-// CivicPulse Service Worker v2
-const CACHE_NAME = 'civicpulse-v2-shell-v1';
+// CivicPulse Service Worker v3
+const CACHE_NAME = 'civicpulse-v2-shell-v2';
 const PRECACHE_ASSETS = [
   '/',
   '/offline.html',
+  // The offline report form: plain HTML + JS, so it opens with no network at all.
+  '/offline-report.html',
+  '/offline-report.js',
   '/manifest.json',
   '/favicon.ico',
   '/icons/icon-192x192.png',
@@ -69,6 +72,12 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(async () => {
+          // Reporting must work with no signal: the full report page needs the server (session,
+          // map, ward lookups), so offline it is replaced by the self-contained offline form.
+          if (url.pathname.startsWith('/citizen/report')) {
+            const form = await caches.match('/offline-report.html');
+            if (form) return form;
+          }
           const cachedResponse = await caches.match(request);
           if (cachedResponse) {
             return cachedResponse;
@@ -76,6 +85,23 @@ self.addEventListener('fetch', (event) => {
           const offlinePage = await caches.match('/offline.html');
           return offlinePage || new Response('Offline', { status: 503 });
         })
+    );
+    return;
+  }
+
+  // Next.js page data (RSC payloads) is live content, not a static asset: network first, so pages
+  // never show stale data while online; the last copy is used only when offline.
+  if (url.searchParams.has('_rsc') || request.headers.get('RSC') === '1') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match(request)) || new Response('', { status: 503 }))
     );
     return;
   }

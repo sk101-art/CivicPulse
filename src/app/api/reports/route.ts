@@ -194,6 +194,9 @@ export async function POST(req: Request) {
         }
 
         const capturedTime = new Date(data.payload.capturedAt).getTime();
+        if (!isNaN(capturedTime) && capturedTime - Date.now() > 5 * 60 * 1000) {
+          return apiError(400, "INVALID_TIMESTAMP", "Offline report capture time is in the future");
+        }
         if (isNaN(capturedTime) || Date.now() - capturedTime > 24 * 60 * 60 * 1000) {
           return apiError(
             400,
