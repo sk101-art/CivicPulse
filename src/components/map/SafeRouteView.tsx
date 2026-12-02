@@ -72,19 +72,20 @@ export function SafeRouteView({ audience }: { audience: "citizen" | "desk" }) {
   }, [load]);
 
   return (
-    <div className="flex h-full min-h-[560px] w-full flex-col gap-3 p-3 sm:p-4">
-      <header className="flex flex-wrap items-end justify-between gap-2 px-1">
-        <div>
-          <h1 className="font-display text-xl font-bold text-[#293732]">Safe Route</h1>
-          <p className="text-xs text-[#65736B]">
+    // Phones: the map fills the screen between the header (~58px) and the bottom menu (68px).
+    <div className="flex h-[calc(100dvh-134px-env(safe-area-inset-bottom))] w-full flex-col gap-2 p-2 sm:p-4 lg:h-full lg:min-h-[560px] lg:gap-3">
+      <header className="flex items-center justify-between gap-2 px-1 sm:flex-wrap sm:items-end">
+        <div className="min-w-0">
+          <h1 className="font-display text-lg font-bold text-[#293732] sm:text-xl">Safe Route</h1>
+          <p className="hidden text-xs text-[#65736B] sm:block">
             {audience === "desk"
               ? "See how citizens and crews are routed around confirmed hazards and closures."
               : "Pick a start and a destination. We route you around confirmed potholes, flooding and closed roads."}
           </p>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-[#65736B]">
+        <div className="flex shrink-0 items-center gap-2 text-[11px] text-[#65736B]">
           {state === "ready" && (
-            <span>
+            <span className="truncate">
               {reports.length} confirmed hazard{reports.length === 1 ? "" : "s"}
               {closures > 0 ? ` · ${closures} road closure${closures === 1 ? "" : "s"}` : ""}
             </span>
@@ -93,10 +94,11 @@ export function SafeRouteView({ audience }: { audience: "citizen" | "desk" }) {
           <button
             type="button"
             onClick={() => void load()}
-            className="flex items-center gap-1 rounded-lg border border-[#DDDCD3] px-2 py-1 font-semibold text-[#355858] hover:bg-[#E9ECE6]"
+            aria-label="Refresh hazards"
+            className="flex items-center gap-1 rounded-lg border border-[#DDDCD3] px-2 py-1.5 font-semibold text-[#355858] hover:bg-[#E9ECE6]"
           >
             <RotateCcw className="h-3 w-3" />
-            Refresh
+            <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
       </header>

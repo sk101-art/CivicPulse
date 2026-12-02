@@ -19,8 +19,9 @@ describe("T70 Unit Test: Installable PWA Manifest and Service Worker", () => {
     expect(manifest.short_name).toBe("CivicPulse");
     expect(manifest.start_url).toBe("/");
     expect(manifest.display).toBe("standalone");
-    expect(manifest.theme_color).toBe("#0D1117");
-    expect(manifest.background_color).toBe("#020617");
+    // Brand palette: deep teal status bar, cream launch background (matches the in-app launch screen).
+    expect(manifest.theme_color).toBe("#355858");
+    expect(manifest.background_color).toBe("#F3F2EB");
 
     // Icons
     expect(Array.isArray(manifest.icons)).toBe(true);
@@ -56,7 +57,7 @@ describe("T70 Unit Test: Installable PWA Manifest and Service Worker", () => {
   it("offline fallback page exists and contains user guidance", () => {
     expect(fs.existsSync(offlinePath)).toBe(true);
     const html = fs.readFileSync(offlinePath, "utf-8");
-    expect(html).toContain("No Internet Connection");
+    expect(html).toContain("You're offline");
     expect(html).toContain("offline");
   });
 });

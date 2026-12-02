@@ -44,11 +44,11 @@ export function GlobalHeader({ role = 'CITIZEN', className = '' }: GlobalHeaderP
     >
       <div className="w-full flex items-center justify-between gap-3 max-w-[1400px] mx-auto">
         {/* Left Side: Mobile Logo / Desktop Section Context */}
-        <div className="flex items-center gap-3 min-w-0">
-          {/* Mobile Branding */}
+        <div className="flex items-center gap-3 shrink-0 lg:min-w-0">
+          {/* Mobile Branding: the mark alone, so the controls on the right always fit */}
           <div className="lg:hidden shrink-0">
-            <Link href={role === 'AUTHORITY' ? '/desk' : '/citizen/dashboard'}>
-              <CivicLogo size={32} showSubtitle={false} />
+            <Link href={role === 'AUTHORITY' ? '/desk' : '/citizen/dashboard'} aria-label="CivicPulse home">
+              <CivicLogo size={34} emblemOnly />
             </Link>
           </div>
 
@@ -61,10 +61,10 @@ export function GlobalHeader({ role = 'CITIZEN', className = '' }: GlobalHeaderP
         </div>
 
         {/* Right Side: Persistent Global Utility Controls */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {role !== 'AUTHORITY' && <LanguageSwitcher />}
-          {/* Geographical Context Selector */}
-          <GeoContextSelector />
+        <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-3">
+          {role !== 'AUTHORITY' && <LanguageSwitcher className="shrink-0" />}
+          {/* Geographical Context Selector: the one control allowed to shrink (truncates) */}
+          <GeoContextSelector className="min-w-0" />
 
           {/* Notification Centre Bell */}
           <NotificationCenter />
@@ -76,7 +76,7 @@ export function GlobalHeader({ role = 'CITIZEN', className = '' }: GlobalHeaderP
             title="Sign Out"
             aria-label="Sign Out"
             data-testid="global-signout-btn"
-            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white hover:bg-[#FCEBE6] border border-[#DDDCD3] hover:border-[#F5C7BD] text-xs font-medium text-[#65736B] hover:text-[#B76F60] transition-all cursor-pointer shadow-[0_1px_2px_rgba(41,55,50,0.04)]"
+            className="inline-flex shrink-0 items-center gap-1.5 px-2.5 py-2 rounded-xl bg-white hover:bg-[#FCEBE6] border border-[#DDDCD3] hover:border-[#F5C7BD] text-xs font-medium text-[#65736B] hover:text-[#B76F60] transition-all cursor-pointer shadow-[0_1px_2px_rgba(41,55,50,0.04)]"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Sign Out</span>

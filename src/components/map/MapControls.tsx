@@ -65,27 +65,33 @@ export function MapClickHandler({
 
 export function CustomZoomControls() {
   const map = useMap();
+  const btn =
+    "flex h-10 w-10 items-center justify-center text-lg font-semibold text-[#355858] transition-colors hover:bg-[#EBF2F0] active:bg-[#D4E3DF] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#527B7A]/40";
+  // Phones zoom with two fingers; the buttons would only cover the map there.
   return (
-    <div className="absolute bottom-6 left-6 z-[1000] flex flex-col gap-2">
+    <div className="absolute bottom-6 left-6 z-[1000] hidden flex-col overflow-hidden rounded-xl border border-[#DDDCD3] bg-white/95 shadow-[0_4px_14px_rgba(41,55,50,0.12)] backdrop-blur md:flex">
       <button
+        type="button"
         onClick={(e) => {
           e.stopPropagation();
           map.zoomIn();
         }}
-        className="w-10 h-10 bg-gray-950 rounded-xl border border-white/10 text-white/60 hover:text-white flex items-center justify-center text-xl font-mono shadow-lg transition hover:bg-gray-900"
+        className={btn}
         aria-label="Zoom in"
       >
         +
       </button>
+      <span className="h-px bg-[#DDDCD3]" />
       <button
+        type="button"
         onClick={(e) => {
           e.stopPropagation();
           map.zoomOut();
         }}
-        className="w-10 h-10 bg-gray-950 rounded-xl border border-white/10 text-white/60 hover:text-white flex items-center justify-center text-xl font-mono shadow-lg transition hover:bg-gray-900"
+        className={btn}
         aria-label="Zoom out"
       >
-        -
+        −
       </button>
     </div>
   );

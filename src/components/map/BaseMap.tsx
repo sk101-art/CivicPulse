@@ -300,12 +300,12 @@ export function BaseMap({
 
   return (
     <div
-      className={`h-full w-full rounded-2xl overflow-hidden border border-white/10 relative ${
+      className={`h-full w-full rounded-2xl overflow-hidden border border-[#DDDCD3] relative ${
         mode === "source" || mode === "destination" ? "cursor-crosshair" : ""
       } ${className}`}
     >
       {activeWard && activeWard.hasGeometry === false && !activeWard.boundaryGeoJson && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[1000] px-4 py-2 bg-[#FAF9F5] text-[#293732] text-xs font-semibold rounded-xl shadow-lg border border-[#DDDCD3] flex items-center gap-2">
+        <div className="absolute left-3 right-16 top-3 z-[1000] px-3 py-2 sm:left-1/2 sm:right-auto sm:top-4 sm:-translate-x-1/2 sm:px-4 bg-[#FAF9F5] text-[#293732] text-xs font-semibold rounded-xl shadow-lg border border-[#DDDCD3] flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
           <span>
             Geographical boundary not registered for {activeWard.fullName || activeWard.name}. Displaying
