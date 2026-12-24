@@ -61,3 +61,6 @@ backups/
 /tests/qa/fixtures/
 /qa-run-*.log
 .playwright-auth/
+
+# local agent rules
+/.agents/

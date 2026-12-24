@@ -379,7 +379,7 @@ Each card: **Depends on**, **Files**, **Steps**, **Accept**, **Pitfalls**. Files
 
 1. Re-run every proof in Section 4 and tick rows with pasted output.
 2. Full check + full e2e suite.
-3. Update `README.md` (features, roles, env vars) and `CIVICPULSE_OPERATIONS_RUNBOOK.md` (new jobs, cron, notifications, escalation contacts).
+3. Update `README.md` (features, roles, env vars) and `../ops/OPERATIONS_RUNBOOK.md` (new jobs, cron, notifications, escalation contacts).
 4. List remaining `[USER INPUT]`, `[DECISION]` and synthetic fixtures for Sujay.
 5. **Gate D.**
 

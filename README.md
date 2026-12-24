@@ -1,194 +1,151 @@
-# CivicPulse — Bengaluru Municipal Road Truth Ledger
+<div align="center">
 
-> An immutable civic infrastructure truth ledger connecting Bengaluru residents and municipal authorities through cryptographically signed evidence, spatial PostGIS deduplication, dual citizen fix verification, and AI-assisted triage guardrails.
+<img src="public/icons/icon-192x192.png" width="72" alt="CivicPulse logo"/>
 
-CivicPulse eliminates the **"claim gap"** — the systemic municipal discrepancy between authorities claiming a road defect has been repaired and the physical reality on the street.
+# CivicPulse
+
+### Bengaluru's road truth ledger: did the pothole really get fixed?
+
+Citizens sign photo evidence on their phones, AI checks every "repair" against the original photo,<br/>and an append-only public ledger shows which agencies close the gap and which don't.
+
+[![Live app](https://img.shields.io/badge/▶_live_app-civic--pulse--cyan--ten.vercel.app-2F5D57?style=for-the-badge)](https://civic-pulse-cyan-ten.vercel.app)
+[![Public scorecard](https://img.shields.io/badge/public_scorecard-accountability-8A5A44?style=for-the-badge)](https://civic-pulse-cyan-ten.vercel.app/accountability)
+
+[![CI](https://github.com/sk101-art/CivicPulse/actions/workflows/ci.yml/badge.svg)](https://github.com/sk101-art/CivicPulse/actions/workflows/ci.yml)
+[![Scheduled jobs](https://github.com/sk101-art/CivicPulse/actions/workflows/jobs.yml/badge.svg)](https://github.com/sk101-art/CivicPulse/actions/workflows/jobs.yml)
+![Next.js](https://img.shields.io/badge/Next.js-App_Router-000?logo=next.js)
+![PostGIS](https://img.shields.io/badge/PostgreSQL-PostGIS-336791?logo=postgresql&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+
+<img src="docs/screenshots/claim-gap.jpg" alt="CivicPulse Claim Gap ledger (live)" width="100%"/>
+
+<sub>Live screenshot of the public Claim Gap ledger: repair claims vs ground verification, filterable by city corporation, ward, agency and category.</sub>
+
+</div>
 
 ---
 
-## 1. What is CivicPulse?
+## The problem: the "claim gap"
 
-CivicPulse is a two-sided municipal accountability platform:
-- **For Citizens:** A progressive web app (PWA) with in-browser ECDSA P-256 cryptographic hardware signing, strict GPS accuracy gating ($\le 15\text{ m}$), offline local report queues, safe route navigation around live road hazards, and citizen-led repair verification.
-- **For Authorities & Desks:** A unified cross-agency operations desk serving Greater Bengaluru Authority (GBA), BWSSB, BESCOM, Bengaluru Traffic Police (BTP), BMRCL, and BDA with automated Priority Index (PI) scoring, agency handoff tracking, and immutable audit logs.
+A road defect gets reported. Weeks later the agency marks it **"fixed"**, and the ticket closes. Nobody checks. The pothole is still there.
+
+CivicPulse closes that gap. **A repair only counts once an independent citizen standing within 50 m verifies it**, and every claim, dispute and verification is written to a ledger that nobody can edit after the fact, not even an administrator.
+
+---
+
+## By the numbers
+
+<table>
+<tr>
+<td align="center" width="25%"><h2>686 / 686</h2><b>tests passing in CI</b><br/><sub>126 test files: unit, contract, end-to-end</sub></td>
+<td align="center" width="25%"><h2>67</h2><b>API routes</b><br/><sub>38 pages · 40 database models</sub></td>
+<td align="center" width="25%"><h2>≤ 15 m</h2><b>GPS accuracy gate</b><br/><sub>reports within 15 m merge into one issue (PostGIS)</sub></td>
+<td align="center" width="25%"><h2>5 min</h2><b>evidence nonce expiry</b><br/><sub>ECDSA P-256 device signatures block replayed reports</sub></td>
+</tr>
+<tr>
+<td align="center"><h2>7</h2><b>Bengaluru agencies on one desk</b><br/><sub>GBA · BWSSB · BESCOM · BTP · BMRCL · BDA · others</sub></td>
+<td align="center"><h2>4 → 1</h2><b>AI provider chain</b><br/><sub>Gemini → Groq → Ollama → deterministic rules</sub></td>
+<td align="center"><h2>11</h2><b>scheduled jobs</b><br/><sub>SLA checks, AI queue, weather, traffic, durability, every 6 h</sub></td>
+<td align="center"><h2>62k</h2><b>lines of TypeScript</b><br/><sub>English + ಕನ್ನಡ (Kannada) UI</sub></td>
+</tr>
+</table>
+
+---
+
+## Use-case scenarios
+
+### 1. A citizen reports a pothole on Outer Ring Road
+
+1. Opens the PWA and takes a photo. The phone **signs it with a device key** (WebCrypto ECDSA P-256, stored in IndexedDB) using a server nonce that expires in 5 minutes, so a captured request can't be replayed later.
+2. The **GPS gate** rejects anything outside the Bengaluru region or with accuracy worse than 15 m.
+3. **PostGIS** finds an open pothole 9 m away: instead of a duplicate ticket, the report joins that issue and raises its community confidence.
+4. The location snaps to the real OSM road segment, and the **Priority Index** ranks the issue using traffic, weather and severity.
+5. **AI photo triage (G1)** classifies the defect and suggests a severity, but it **cannot change the issue's status**. That rule is enforced in code and tested.
+
+### 2. The agency claims it's fixed
+
+1. A BWSSB crew marks the issue `CLAIMED_FIXED` and uploads an "after" photo.
+2. **AI fix-check (G2)** compares the before and after photos and flags a suspicious claim.
+3. Nearby citizens are asked to verify, and the verifier rules are strict: **not the original reporter, not the officer who claimed the fix, an account at least 24 h old, and physically within 50 m of the defect**. Verified becomes `VERIFIED_FIXED`; a dispute becomes `DISPUTED`, which **automatically escalates the SLA**.
+
+### 3. Holding agencies accountable, in public
+
+The **[public scorecard](https://civic-pulse-cyan-ten.vercel.app/accountability)** ranks every agency and contractor by claimed fixes, disputed share, warranty reopen rate, median days to verification and open SLA breaches. **Rates are only shown when there are at least 5 samples**, so a single bad week can't smear an agency. Downloadable as CSV.
+
+<img src="docs/screenshots/accountability.jpg" alt="Public accountability scorecard (live)" width="100%"/>
+
+### 4. A municipal desk officer starts their shift
+
+A cross-agency operations desk with a morning briefing, ticket queues sorted by Priority Index, escalations, a live map, claim-gap tracking and a safe-route planner that steers around open hazards. Every action lands in an **append-only audit log** enforced by a database trigger.
+
+<img src="docs/screenshots/portals.jpg" alt="Citizen and municipal staff portals (live)" width="100%"/>
+
+---
+
+## AI that can't hallucinate its way into the record
+
+| Feature | What it does | Guardrail |
+| :--- | :--- | :--- |
+| **G1 Photo triage** | Classifies the defect category and severity from the citizen's photo | Strict Zod schema; minimum confidence; **may not mutate status** |
+| **G2 Fix check** | Compares before and after photos when an agency claims a repair | Advisory only: humans and citizens decide; invariant check throws if status changes |
+| **G7 Explainer** | Writes plain-language explanations of an issue's history | **Verbatim check**: quotes must exist in the source; **numbers must be grounded** in the facts given |
+
+All AI calls go through one runner: **Gemini → Groq → Ollama → rules fallback**, with per-feature prompt versions, response caching by input hash, a daily call cap (`AI_DAILY_CALL_CAP`), and every run recorded in an `AiRun` table for audit. With no API keys, the app still works fully on deterministic rules.
+
+---
+
+## Architecture
 
 ```mermaid
-flowchart TD
-    subgraph Client ["Citizen & Desk PWA"]
-        A[In-Browser Camera] --> B[WebCrypto P-256 Device Signature]
-        B --> C[GPS Accuracy & Nonce Gate]
-        C --> D[Encrypted Report Payload]
+flowchart LR
+    subgraph Phone["Citizen PWA"]
+        A[Camera] --> B[WebCrypto P-256 signature]
+        B --> C[GPS ≤15 m + nonce gate]
     end
-
-    subgraph Backend ["Next.js App Router Engine"]
-        D --> E["/api/reports Ingestion"]
-        E --> F[Spatial Deduplication 15m PostGIS]
-        F --> G[Dynamic Priority Index Engine]
-        G --> H[Async AI Queue G1/G2/G7]
-        H --> I[Desk Operations Queue]
-    end
-
-    subgraph TruthLedger ["PostgreSQL + PostGIS Immutable Ledger"]
-        I --> J[(Issues & Reports)]
-        I --> K[(RoadSegments & Events)]
-        I --> L[(ActionLog - Append-Only Trigger)]
-    end
-
-    subgraph VerificationCycle ["Dual Verification Cycle"]
-        I --> M[Agency Claims Fix with Photo]
-        M --> N[Claim Gap Calculator]
-        N --> O[Independent Citizens Verify or Dispute]
-        O --> P[VERIFIED_FIXED / DISPUTED]
-    end
+    C --> D["/api/reports"]
+    D --> E[PostGIS 15 m dedup<br/>+ OSM road snapping]
+    E --> F[Priority Index<br/>traffic · weather · severity]
+    F --> G[AI queue<br/>G1 triage · G2 fix check · G7 explain]
+    G --> H[Multi-agency desk]
+    H --> I[Agency claims fix]
+    I --> J[Citizen verification]
+    J -->|independent, ≤50 m| K[(VERIFIED_FIXED)]
+    J -->|dispute| L[(DISPUTED → SLA escalation)]
+    H & I & J --> M[(Append-only ActionLog<br/>DB trigger)]
+    M --> N[Public claim gap + scorecard]
 ```
 
----
-
-## 2. Core Capabilities
-
-### Cryptographic Evidence Integrity
-- **Device Key Registration:** WebCrypto ECDSA P-256 keypairs generated in IndexedDB on first load.
-- **5-Minute Nonce Expiry:** Reports require an active server-issued cryptographic nonce preventing replay attacks.
-- **Hardware GPS Gate:** Strict coordinate bounds checked against the Bengaluru Metropolitan Region ($12.70^\circ - 13.25^\circ\text{ N}$, $77.40^\circ - 77.85^\circ\text{ E}$) with $\le 15\text{ m}$ accuracy required.
-
-### Spatial PostGIS Deduplication & Snapping
-- **Deduplication Radius:** Reports within 15 metres of an open defect merge automatically into a shared `Issue`, bumping community confidence and confirmation counters without duplicating work orders.
-- **Corridor Snapping:** Automatically snaps reported coordinates to OSM road segments along major arterial corridors (e.g., Outer Ring Road).
-
-### Deterministic State Machine & Append-Only Audit Trail
-- **Lifecyle:**
-  $$\text{OPEN} \longrightarrow \text{CONFIRMED} \longrightarrow \text{ASSIGNED} \longrightarrow \text{IN\_PROGRESS} \longrightarrow \text{CLAIMED\_FIXED} \longrightarrow \text{VERIFIED\_FIXED}$$
-  Disputed repairs transition to $\text{DISPUTED}$ and trigger an automatic SLA escalation.
-- **PostgreSQL Database Trigger:** All status transitions, agency handoffs, and desk actions record rows in `ActionLog`. An immutable database trigger strictly forbids `UPDATE` and `DELETE` operations on `ActionLog`.
-
-### Multi-Model AI Provider Chain & Guardrails
-- **Chain Architecture:** Primary Google Gemini $\rightarrow$ Secondary Groq $\rightarrow$ Local Ollama fallback.
-- **Strict Guardrails:**
-  - AI outputs **never** mutate the state machine directly or alter reporter defect categories.
-  - Category discrepancies flag `needsDuplicateReview = true` for manual desk review.
-  - Explainers enforce verbatim numbers grounded in input facts (`numbersGrounded`); any hallucinated metric falls back immediately to deterministic sentence templates.
-- **Auditing & Quotas:** Every AI execution is hashed (`inputHash`), cached, and logged to `AiRun` with daily budget caps (default: 400 calls/day).
+**Lifecycle (a deterministic state machine):** `OPEN → CONFIRMED → ASSIGNED → IN_PROGRESS → CLAIMED_FIXED → VERIFIED_FIXED`, with `DISPUTED` and warranty `REOPENED` branches.
 
 ---
 
-## 3. Technology Stack
+## Engineering highlights
 
-| Layer | Technology |
-| :--- | :--- |
-| **Framework** | Next.js 16 (App Router with Server Actions & Route Handlers) |
-| **Frontend UI** | React 19, Tailwind CSS v4, Lucide React, Framer Motion, Sonner |
-| **Mapping** | Leaflet, React-Leaflet, OpenStreetMap Carto tiles |
-| **Database** | PostgreSQL 16+ with PostGIS spatial extensions |
-| **ORM & Client** | Prisma ORM with `@prisma/adapter-pg` connection pooler |
-| **Authentication** | NextAuth.js v4 (Credentials + Role-based Citizen/Authority access) |
-| **Cryptography** | WebCrypto API (ECDSA P-256 public JWK signing & SHA-256 evidence hashing) |
-| **AI Chain** | Gemini API (`gemini-2.5-flash`), Groq (`qwen3.8-27b`), Ollama fallback |
-| **Testing** | Vitest (Unit & Contract tests), Playwright (End-to-End browser tests) |
-| **PWA** | Web Manifest, Service Worker (`public/sw.js`), Offline Shell |
+- **Evidence integrity:** device keypairs, SHA-256 evidence hashing, server nonces, non-repudiable reports.
+- **Spatial correctness:** PostGIS deduplication radius, road-segment snapping, ward and corridor geometry.
+- **Reliability:** idempotent scheduled jobs (Supabase `pg_cron`, with GitHub Actions as a 6-hourly fallback), Sentry on client, server and edge, rate limits, and a "keys-later" mode where every external API degrades gracefully.
+- **Privacy:** location precision reduction for public views, a privacy page, and account recovery and security controls.
+- **Quality:** strict TypeScript, ESLint, 686 tests (Vitest + Playwright) and CI on every pull request: lint → typecheck → test → build.
 
----
+## Tech stack
 
-## 4. Getting Started
+`Next.js (App Router)` · `TypeScript` · `PostgreSQL + PostGIS` · `Prisma` · `Supabase` · `WebCrypto` · `Gemini` · `Groq` · `Ollama` · `TomTom` · `Tailwind` · `Vitest` · `Playwright` · `Sentry` · `Vercel` · `GitHub Actions`
 
-### Prerequisites
-- Node.js 20+ and npm
-- PostgreSQL 16+ with the `postgis` extension enabled
-- Environment file (`.env` and `.env.local`)
-
-### Installation & Database Setup
-
-1. **Clone and install dependencies:**
-   ```bash
-   git clone https://github.com/your-org/civicpulse.git
-   cd civicpulse/miniproject
-   npm install
-   ```
-
-2. **Configure environment:**
-   Create a `.env.local` file (see the [Environment Variables](#5-environment-variables) table below).
-
-3. **Run database migrations and seed:**
-   ```bash
-   npx prisma migrate deploy
-   npm run db:seed
-   ```
-
-4. **Start the local development server:**
-   ```bash
-   npm run dev
-   ```
-   Open [http://localhost:3000](http://localhost:3000) in your browser.
-
----
-
-## 5. Environment Variables
-
-CivicPulse operates in **Keys-Later Mode** (`docs/plan/KEYS_LATER.md`): any external API without an active key gracefully falls back to synthetic fixtures or displays `"disabled — key not set"` without breaking core application functionality.
-
-| Variable | Required? | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `NODE_ENV` | Optional | `development` | Node environment (`development`, `test`, `production`). |
-| `APP_DATABASE_URL` | **Required** | - | PostgreSQL connection URL with pooled connection for app queries. |
-| `DIRECT_DATABASE_URL` | Optional | - | Direct PostgreSQL connection URL for Prisma migrations. |
-| `NEXTAUTH_URL` | **Required** | `http://localhost:3000` | Canonical root URL of the application. |
-| `NEXTAUTH_SECRET` | **Required** | - | Cryptographic secret for signing session JWT tokens. |
-| `SEED_DESK_PASSWORD` | Optional | - | Baseline password used by `npm run db:seed` for seeded desk officers. |
-| `SUPABASE_URL` | Optional | - | Supabase project URL for remote PostgreSQL / storage. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Optional | - | Supabase service role key for administrative storage tasks. |
-| `SUPABASE_EVIDENCE_BUCKET` | Optional | `evidence` | S3-compatible evidence storage bucket name. |
-| `TOMTOM_API_KEY` | Optional | - | TomTom API key for routing & traffic. When unset, routing falls back to synthetic safe routes. |
-| `GEMINI_API_KEY` | Optional | - | Google Gemini API key for photo triage (G1) and sentence explainers (G7). |
-| `GEMINI_MODEL` | Optional | `gemini-2.5-flash` | Gemini model name used in the primary provider chain. |
-| `GROQ_API_KEY` | Optional | - | Groq API key for vision comparisons (G2) and text backup. |
-| `GROQ_MODEL_VISION` | Optional | `qwen/qwen3.8-27b` | Groq vision model identifier. |
-| `GROQ_MODEL_TEXT` | Optional | `openai/gpt-oss-120b` | Groq text model identifier. |
-| `AI_DAILY_CALL_CAP` | Optional | `400` | Maximum combined external LLM calls per day across all users. |
-| `AI_FEATURES` | Optional | `G1,G2,G7` | Comma-separated list of active AI features. |
-| `REDDIT_CLIENT_ID` | Optional | - | Reddit API client ID for social civic signal radar (G5). |
-| `REDDIT_CLIENT_SECRET` | Optional | - | Reddit API client secret. |
-| `REDDIT_USER_AGENT` | Optional | - | Reddit API user agent string. |
-| `APP_REGION` | Optional | `IN` | Operating country code (defaults to India). |
-| `VAPID_PRIVATE_KEY` | Optional | - | VAPID private key for web push notifications. |
-| `VAPID_SUBJECT` | Optional | `mailto:you@example.com` | Contact email associated with VAPID web push. |
-| `JOB_SECRET` | Optional | - | Secret bearer token required to invoke scheduled `/api/jobs/*` cron endpoints. |
-| `APP_TIMEZONE` | Optional | `Asia/Kolkata` | Local timezone for SLA calculations and timestamps. |
-
----
-
-## 6. Testing & Quality Gate
-
-Every task and pull request must strictly pass the full quality gate (Rule 7):
+## Run it locally
 
 ```bash
-# 1. Static Analysis & Linting
-npm run lint
-
-# 2. Strict TypeScript Compilation
-npm run typecheck
-
-# 3. Unit & Contract Test Suite (34+ suites, 190+ tests)
-npm test
-
-# 4. Production Webpack Build
-npm run build
-
-# 5. Playwright End-to-End Suite
-npm run e2e
+git clone https://github.com/sk101-art/CivicPulse && cd CivicPulse
+npm install
+cp .env.example .env.local      # works without any API keys (keys-later mode)
+npx prisma migrate deploy && npm run db:seed
+npm run dev                     # http://localhost:3000
+npm test                        # needs DATABASE_URL_TEST (a separate test database)
 ```
 
----
-
-## 7. Data Sources & Attributions
-
-CivicPulse is built upon open municipal data and civic services:
-- **OpenStreetMap (OSM):** Road networks and geometry extracted via the Overpass API under the Open Database License (ODbL).
-- **Open-Meteo:** Meteorological historical and forecast rainfall data for road flood memory.
-- **TomTom Maps:** Routing algorithms and real-time traffic flow index (fallback to synthetic routing when key not configured).
-- **OpenCity Bengaluru:** Greater Bengaluru Authority (GBA) ward boundary polygon datasets.
-- **DULT Karnataka:** Bengaluru Metropolitan Transport Corporation (BMTC) public GTFS transit feeds.
+Full configuration, environment variables and deployment: **[docs/SETUP.md](docs/SETUP.md)** · Operations runbook and checklists: **[docs/ops/](docs/ops/)**
 
 ---
 
-## 8. Municipal Public Record & Non-Commercial Notice
-
-CivicPulse is an independent, non-commercial civic technology initiative designed to enhance municipal accountability, road safety, and citizen-authority collaboration across Greater Bengaluru. All public truth ledger entries and inspection histories are cryptographically verifiable records.
+<div align="center">
+<sub>Independent, non-commercial civic-tech project for Greater Bengaluru · built by <a href="https://github.com/sk101-art">Sujay K</a></sub>
+</div>
