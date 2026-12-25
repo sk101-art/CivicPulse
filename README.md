@@ -17,9 +17,9 @@ Citizens sign photo evidence on their phones, AI checks every "repair" against t
 ![PostGIS](https://img.shields.io/badge/PostgreSQL-PostGIS-336791?logo=postgresql&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 
-<img src="docs/screenshots/claim-gap.jpg" alt="CivicPulse Claim Gap ledger (live)" width="100%"/>
+<img src="docs/screenshots/dashboard.jpg" alt="CivicPulse citizen dashboard (live)" width="100%"/>
 
-<sub>Live screenshot of the public Claim Gap ledger: repair claims vs ground verification, filterable by city corporation, ward, agency and category.</sub>
+<sub>The live citizen dashboard: your reports and verifications, plus the Outer Ring Road pilot corridor with 66 tracked issues and 14 verified fixes. English and ಕನ್ನಡ.</sub>
 
 </div>
 
